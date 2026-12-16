@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] Fix makeopcodetargets.py for Python 3.15+ host interpreters
+
+SourceFileLoader.load_module() was removed in Python 3.15. Use
+importlib.util.spec_from_file_location() and exec_module() instead so
+Windows PCbuild succeeds when NuGet or HOST_PYTHON provides Python 3.15+.
+---
+ Python/makeopcodetargets.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/Python/makeopcodetargets.py b/Python/makeopcodetargets.py
+index 1111111..2222222 100644
+--- a/Python/makeopcodetargets.py
++++ b/Python/makeopcodetargets.py
+@@ -12,13 +12,18 @@ import sys
+ # Python 3.12 (and long deprecated before that), and it's unclear under what
+ # conditions this import will now fail, so the fallback was simply removed.
+ from importlib.machinery import SourceFileLoader
++import importlib.util
+ 
+ def find_module(modname):
+     """Finds and returns a module in the local dist/checkout.
+     """
+     modpath = os.path.join(
+         os.path.dirname(os.path.dirname(__file__)), "Lib", modname + ".py")
+-    return SourceFileLoader(modname, modpath).load_module()
++    spec = importlib.util.spec_from_file_location(
++        modname, modpath, loader=SourceFileLoader(modname, modpath))
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
+ 
+ 
+ def write_contents(f):

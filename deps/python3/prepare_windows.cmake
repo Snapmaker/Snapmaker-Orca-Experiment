@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.13)
+
+foreach(_var PYTHON_SOURCE_DIR PYTHON_PLATFORM_TOOLSET)
+    if(NOT DEFINED ${_var} OR "${${_var}}" STREQUAL "")
+        message(FATAL_ERROR "${_var} is required")
+    endif()
+endforeach()
+
+file(WRITE "${PYTHON_SOURCE_DIR}/PCbuild/msbuild.rsp" "/p:PlatformToolset=${PYTHON_PLATFORM_TOOLSET}\n")
+
+if(DEFINED PYTHON_WIN_EXTERNALS_ARCHIVE AND NOT "${PYTHON_WIN_EXTERNALS_ARCHIVE}" STREQUAL "")
+    if(EXISTS "${PYTHON_WIN_EXTERNALS_ARCHIVE}")
+        set(_externals_dir "${PYTHON_SOURCE_DIR}/externals")
+        if(NOT EXISTS "${_externals_dir}/zlib-1.3.1")
+            file(MAKE_DIRECTORY "${_externals_dir}")
+            message(STATUS "Staging offline CPython Windows externals from ${PYTHON_WIN_EXTERNALS_ARCHIVE}")
+            file(ARCHIVE_EXTRACT INPUT "${PYTHON_WIN_EXTERNALS_ARCHIVE}" DESTINATION "${_externals_dir}")
+        endif()
+    else()
+        message(STATUS "Offline CPython Windows externals archive not found at ${PYTHON_WIN_EXTERNALS_ARCHIVE}; PCbuild will fetch externals online if needed.")
+    endif()
+endif()

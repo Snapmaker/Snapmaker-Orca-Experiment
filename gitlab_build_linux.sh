@@ -637,6 +637,7 @@ if [[ -n "${BUILD_ORCA}" ]] ; then
         -DCMAKE_PREFIX_PATH="${DEPS}/usr/local" \
         -DSLIC3R_STATIC=1 \
         -DORCA_TOOLS=ON \
+        -DORCA_UV_CACHE_DIR="${DEP_DOWNLOAD_DIR}/uv" \
         "${COLORED_OUTPUT}" \
         "${BUILD_ARGS[@]}"
     set +x

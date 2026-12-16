@@ -131,13 +131,15 @@ function build_deps() {
                 mkdir -p "$DEPS"
                 cd "$DEPS_BUILD_DIR"
                 if [ "1." != "$BUILD_ONLY". ]; then
+                    MACOS_SDK_PATH="$(xcrun --show-sdk-path 2>/dev/null || true)"
                     cmake "${DEPS_DIR}" \
                         -G "${DEPS_CMAKE_GENERATOR}" \
                         -DDESTDIR="$DEPS" \
                         -DOPENSSL_ARCH="darwin64-${_ARCH}-cc" \
                         -DCMAKE_BUILD_TYPE="$BUILD_CONFIG" \
                         -DCMAKE_OSX_ARCHITECTURES:STRING="${_ARCH}" \
-                        -DCMAKE_OSX_DEPLOYMENT_TARGET="${OSX_DEPLOYMENT_TARGET}"
+                        -DCMAKE_OSX_DEPLOYMENT_TARGET="${OSX_DEPLOYMENT_TARGET}" \
+                        ${MACOS_SDK_PATH:+-DCMAKE_OSX_SYSROOT="${MACOS_SDK_PATH}"}
                 fi
                 cmake --build . --config "$BUILD_CONFIG" --target deps
             )

@@ -151,6 +151,7 @@ modules:
         test -f /app/include/openvdb/version.h
         test -f /app/lib/libopenvdb.a -o -f /app/lib64/libopenvdb.a
         rm -rf /run/build/orca_deps/external-packages
+      - install -Dm755 uv/uv /app/share/Snapmaker_Orca/tools/uv/uv
     
     cleanup:
       # Keep headers and static libs in /app for the Snapmaker_Orca module (SLIC3R_STATIC=ON).
@@ -286,6 +287,33 @@ modules:
         path: ../../gitlab_vendor/gitlab_deps/DL_CACHE/Assimp/v5.4.3.tar.gz
         dest: external-packages/Assimp
         sha256: 66dfbaee288f2bc43172440a55d0235dfc7bf885dda6435c038e8000e79582cb
+
+      # pybind11
+      - type: file
+        path: ../../gitlab_vendor/gitlab_deps/DL_CACHE/pybind11/v2.13.6.zip
+        dest: external-packages/pybind11
+        sha256: d0a116e91f64a4a2d8fb7590c34242df92258a61ec644b79127951e821b47be6
+
+      # CPython. Folder name matches deps DOWNLOAD_DIR.
+      - type: file
+        path: ../../gitlab_vendor/gitlab_deps/DL_CACHE/python3/Python-3.12.13.tar.xz
+        dest: external-packages/python3
+        sha256: c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684
+
+      # uv 0.11.21, pinned per arch (must match ORCA_UV_VERSION and ORCA_UV_SHA256_* in CMakeLists.txt).
+      - type: archive
+        path: ../../gitlab_vendor/gitlab_deps/DL_CACHE/uv/uv-x86_64-unknown-linux-gnu.tar.gz
+        sha256: 8c88519b0ef0af9801fcdee419bbb12116bd9e6b18e162ae093c932d8b264050
+        only-arches:
+          - x86_64
+        dest: uv
+
+      - type: archive
+        path: ../../gitlab_vendor/gitlab_deps/DL_CACHE/uv/uv-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 88e800834007cc5efd4675f166eb2a51e7e3ad19876d85fa8805a6fb5c922397
+        only-arches:
+          - aarch64
+        dest: uv
 
   - name: Snapmaker_Orca 
     buildsystem: simple

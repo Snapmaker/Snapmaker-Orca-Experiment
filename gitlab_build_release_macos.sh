@@ -414,6 +414,7 @@ function build_deps() {
                 mkdir -p "$DEPS"
                 cd "$DEPS_BUILD_DIR"
                 if [ "1." != "$BUILD_ONLY". ] || [ -n "${CLEAN_BUILD}" ] || [ ! -f "$DEPS_BUILD_DIR/CMakeCache.txt" ]; then
+                    MACOS_SDK_PATH="$(xcrun --show-sdk-path 2>/dev/null || true)"
                     cmake "${DEPS_CMAKE_DIR}" \
                         -G "${DEPS_CMAKE_GENERATOR}" \
                         -DDESTDIR="$DEPS" \
@@ -423,7 +424,8 @@ function build_deps() {
                         -DOPENSSL_ARCH="darwin64-${_ARCH}-cc" \
                         -DCMAKE_BUILD_TYPE="$BUILD_CONFIG" \
                         -DCMAKE_OSX_ARCHITECTURES:STRING="${_ARCH}" \
-                        -DCMAKE_OSX_DEPLOYMENT_TARGET="${OSX_DEPLOYMENT_TARGET}"
+                        -DCMAKE_OSX_DEPLOYMENT_TARGET="${OSX_DEPLOYMENT_TARGET}" \
+                        ${MACOS_SDK_PATH:+-DCMAKE_OSX_SYSROOT="${MACOS_SDK_PATH}"}
                 fi
                 cmake --build . --config "$BUILD_CONFIG" --target deps
             )
@@ -466,6 +468,7 @@ function build_slicer() {
                     -G "${SLICER_CMAKE_GENERATOR}" \
                     -DBBL_RELEASE_TO_PUBLIC=1 \
                     -DORCA_TOOLS=ON \
+                    -DORCA_UV_CACHE_DIR="${DEP_DOWNLOAD_DIR}/uv" \
                     ${ORCA_UPDATER_SIG_KEY:+-DORCA_UPDATER_SIG_KEY="$ORCA_UPDATER_SIG_KEY"} \
                     -U DEPS_SRC_DIR \
                     -DCMAKE_PREFIX_PATH="$DEPS/usr/local" \

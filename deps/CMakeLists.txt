@@ -377,6 +377,14 @@ endif ()
 
 include(OCCT/OCCT.cmake)
 include(OpenCV/OpenCV.cmake)
+include(pybind11/pybind11.cmake)
+
+option(DEP_BUILD_PYTHON3 "Build bundled CPython 3.12 runtime" ON)
+set(PYTHON3_PKG "")
+if(DEP_BUILD_PYTHON3)
+    include(python3/python3.cmake)
+    set(PYTHON3_PKG dep_python3)
+endif()
 
 set(_dep_list
     dep_Boost
@@ -387,6 +395,7 @@ set(_dep_list
     ${WXWIDGETS_PKG}
     dep_Cereal
     dep_Assimp
+    dep_pybind11
     dep_NLopt
     dep_OpenVDB
     dep_OpenCSG
@@ -399,6 +408,7 @@ set(_dep_list
     ${ZLIB_PKG}
     ${EXPAT_PKG}
     dep_libnoise
+    ${PYTHON3_PKG}
     )
 
 if (MSVC)

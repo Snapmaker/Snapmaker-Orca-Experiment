@@ -394,6 +394,7 @@ if errorlevel 1 (
 cmake .. -G "Visual Studio 17 2022" -A x64 ^
     -DBBL_RELEASE_TO_PUBLIC=1 ^
     -DORCA_TOOLS=ON ^
+    -DORCA_UV_CACHE_DIR="%DEP_DL_DIR_CMAKE%/uv" ^
     %SIG_FLAG% ^
     -U DEPS_SRC_DIR ^
     -DCMAKE_PREFIX_PATH="%DEPS%/usr/local" ^
