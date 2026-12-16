@@ -157,6 +157,17 @@ enum class NotificationType
     Prusa3mfGeometryOnly,
 };
 
+struct NotificationSummary
+{
+    std::string type;
+    int         level = 0;
+    std::string level_name;
+    std::string text;
+    std::string ori_text;
+    std::string source_key;
+    bool        gray = false;
+};
+
 class NotificationManager
 {
 public:
@@ -317,6 +328,7 @@ public:
 	bool update_notifications(GLCanvas3D& canvas);
 	// returns number of all notifications shown
 	size_t get_notification_count() const;
+	std::vector<NotificationSummary> summaries() const;
 
 
 	//BBS Notice

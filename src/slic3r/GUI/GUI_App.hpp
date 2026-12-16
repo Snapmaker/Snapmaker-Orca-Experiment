@@ -107,10 +107,16 @@ class Downloader;
 class DownloadManager;
 struct GUI_InitParams;
 class ParamsDialog;
+class PluginsDialog;
 class HMSQuery;
 class ModelMallDialog;
 class PingCodeBindDialog;
 class NetworkErrorDialog;
+class AgentActivityPanel;
+namespace Mcp {
+class AutomationRuntime;
+class McpEndpoint;
+} // namespace Mcp
 
 enum FileType
 {
@@ -531,6 +537,7 @@ private:
     bool is_editor() const { return m_app_mode == EAppMode::Editor; }
     bool is_gcode_viewer() const { return m_app_mode == EAppMode::GCodeViewer; }
     bool is_recreating_gui() const { return m_is_recreating_gui; }
+    bool is_closing() const { return m_is_closing; }
     bool profile_config_update_dlg_open() const { return m_profile_config_update_dlg_open.load(std::memory_order_acquire); }
     void set_profile_config_update_dlg_open(bool v) { m_profile_config_update_dlg_open.store(v, std::memory_order_release); }
     std::string logo_name() const { return is_editor() ? "Snapmaker_Orca" : "Snapmaker_Orca-gcodeviewer"; }
@@ -541,6 +548,13 @@ private:
 
     bool show_3d_navigator() const { return app_config->get_bool("show_3d_navigator"); }
     void toggle_show_3d_navigator() const { app_config->set_bool("show_3d_navigator", !show_3d_navigator()); }
+
+    Mcp::AutomationRuntime* automation_runtime() { return m_automation.get(); }
+    Mcp::AutomationRuntime* ensure_automation_runtime();
+    Mcp::McpEndpoint*       mcp_endpoint() { return m_mcp_endpoint.get(); }
+    void                    apply_mcp_settings();
+    void                    toggle_agent_activity_panel();
+    bool                    is_agent_activity_panel_shown() const;
 
     wxString get_inf_dialog_contect () {return m_info_dialog_content;};
 
@@ -776,6 +790,7 @@ public:
     bool            is_localized() const { return m_wxLocale->GetLocale() != "English"; }
 
     void            open_preferences(size_t open_on_tab = 0, const std::string& highlight_option = std::string());
+    void            open_plugins_dialog();
 
     virtual bool OnExceptionInMainLoop() override;
     // Calls wxLaunchDefaultBrowser if user confirms in dialog.
@@ -808,6 +823,7 @@ public:
     PingCodeBindDialog* m_ping_code_binding_dialog{ nullptr };
 
     NetworkErrorDialog* m_server_error_dialog { nullptr };
+    PluginsDialog*      m_plugins_dlg{ nullptr };
 
     void            set_download_model_url(std::string url) {m_mall_model_download_url = url;}
     void            set_download_model_name(std::string name) {m_mall_model_download_name = name;}
@@ -1045,7 +1061,10 @@ public:
     Fltviews&       fltviews() { return m_fltviews; }
 
 private:
-    Fltviews m_fltviews;
+    Fltviews                             m_fltviews;
+    std::unique_ptr<Mcp::AutomationRuntime> m_automation;
+    std::unique_ptr<Mcp::McpEndpoint>       m_mcp_endpoint;
+    AgentActivityPanel*                     m_agent_activity_panel { nullptr };
 };
 
 DECLARE_APP(GUI_App)

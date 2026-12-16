@@ -26,6 +26,7 @@
 #include <atomic>
 #include <cmath>
 #include <numeric>
+#include <map>
 #include <memory>
 #include <limits>
 #include <thread>
@@ -97,6 +98,7 @@
 //#include "libslic3r/Format/3mf.hpp"
 #include "libslic3r/Format/U1EntryConversion.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
+#include "libslic3r/GCode/PostProcessor.hpp"
 #include "libslic3r/GCode/ThumbnailData.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/SLA/Hollowing.hpp"
@@ -104,6 +106,7 @@
 #include "libslic3r/SLA/ReprojectPointsOnMesh.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/Print.hpp"
+#include "libslic3r/LifecycleEvents.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/ProjectSchemaVersion.hpp"
 #include "libslic3r/SLAPrint.hpp"
@@ -219,6 +222,8 @@
 #include "filamentsync/SyncFilamentColorDialog.hpp"
 
 #include "app_common/SentryWrapper.hpp"
+#include "AIPrintAssistantDialog.hpp"
+#include "Operations/AiPreviewOps.hpp"
 #include <chrono>
 
 using boost::optional;
@@ -1214,6 +1219,7 @@ enum class ActionButtonType : int {
 
 int SidebarProps::TitlebarMargin() { return 8; }  // Use as side margins on titlebar. Has less margin on sides to create separation with its content
 int SidebarProps::ContentMargin()  { return 12; } // Use as side margins contents of title
+int SidebarProps::ContentMarginV() { return 9; }  // Vertical gap between plugin picker rows
 int SidebarProps::IconSpacing()    { return 10; } // Use on main elements
 int SidebarProps::ElementSpacing() { return 5; }  // Use if elements has relation between them like edit button for combo box etc.
 // CustomNotebook.h
@@ -9702,6 +9708,21 @@ enum ExportingStatus{
 };
 
 
+// The part of a wxAuiManager::SavePerspective() string that belongs to one pane.
+std::string aui_pane_layout_entry(const std::string& layout, const std::string& pane_name)
+{
+    const std::string prefix = "name=" + pane_name + ";";
+    size_t            begin  = 0;
+    for (size_t i = 0; i <= layout.size(); ++i) {
+        if (i < layout.size() && (layout[i] != '|' || (i > 0 && layout[i - 1] == '\\')))
+            continue;
+        if (layout.compare(begin, prefix.size(), prefix) == 0)
+            return layout.substr(begin, i - begin);
+        begin = i + 1;
+    }
+    return {};
+}
+
 // TODO: listen on dark ui change
 class FloatFrame : public wxAuiFloatingFrame
 {
@@ -9720,6 +9741,20 @@ public:
     virtual wxAuiFloatingFrame* CreateFloatingFrame(wxWindow* parent, const wxAuiPaneInfo& p) override
     {
         return new FloatFrame(parent, this, p);
+    }
+
+    // wxAUI writes best_size into the saved layout, not the size after a sash drag.
+    void track_docked_size(wxWindow* window)
+    {
+        window->Bind(wxEVT_IDLE, [this, window](wxIdleEvent& evt) {
+            wxAuiPaneInfo& pane = GetPane(window);
+            if (pane.IsOk() && pane.IsShown() && pane.IsDocked() && pane.rect.GetWidth() > 0 && pane.rect.GetHeight() > 0) {
+                const bool horizontal = pane.dock_direction == wxAUI_DOCK_TOP || pane.dock_direction == wxAUI_DOCK_BOTTOM;
+                pane.BestSize(horizontal ? pane.best_size.GetWidth() : pane.rect.GetWidth(),
+                              horizontal ? pane.rect.GetHeight() : pane.best_size.GetHeight());
+            }
+            evt.Skip();
+        });
     }
 };
 
@@ -9962,6 +9997,26 @@ struct Plater::priv
     void on_sidebar_ready_timer(wxTimerEvent& evt);
     void reset_window_layout();
     Sidebar::DockingState get_sidebar_docking_state();
+
+    struct DockPane
+    {
+        std::function<void()> on_close;
+        bool                  shown{true};
+        bool                  destroy_on_close{true};
+    };
+    std::map<wxWindow*, DockPane> m_dock_panes;
+    wxWindow*                     m_ai_assistant{nullptr};
+    std::unique_ptr<Ops::AiPreviewSession> m_ai_preview_session;
+    bool dock_pane_visible(const DockPane& dock_pane, const wxAuiPaneInfo& pane) const;
+    void add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
+                       const wxSize& size, std::function<void()> on_close, bool destroy_on_close = true,
+                       bool caption_visible = true);
+    void remove_dock_pane(wxWindow* window);
+    void show_dock_pane(wxWindow* window, bool show);
+    void toggle_ai_print_assistant();
+    bool is_ai_print_assistant_shown() const;
+    void suspend_ai_print_assistant();
+    void update_ai_print_assistant_theme();
 
     bool is_view3D_layers_editing_enabled() const { return (current_panel == view3D) && view3D->get_canvas3d()->is_layers_editing_enabled(); }
 
@@ -10291,6 +10346,8 @@ struct Plater::priv
     PrintPrepareData            m_print_job_data;
     bool                        inside_snapshot_capture() { return m_prevent_snapshots != 0; }
     int                         process_completed_with_error { -1 }; //-1 means no error
+    Plater::NativeCheckResult   last_validation;
+    Plater::NativeCheckResult   last_slicing;
     mutable std::atomic<bool>   m_cached_incompatible_mixed{false};
 
     //BBS: project
@@ -10419,6 +10476,7 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
     , collapse_toolbar(GLToolbar::Normal, "Collapse")
     //BBS :partplatelist construction
     , partplate_list(this->q, &model)
+    , m_ai_preview_session(std::make_unique<Ops::AiPreviewSession>())
 {
     m_is_dark = wxGetApp().app_config->get("dark_color_mode") == "1";
 
@@ -10520,6 +10578,24 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
     panel_sizer->Add(assemble_view, 1, wxEXPAND | wxALL, 0);
     panel_3d->SetSizer(panel_sizer);
     m_aui_mgr.AddPane(panel_3d, wxAuiPaneInfo().Name("main").CenterPane().PaneBorder(false));
+
+    this->q->Bind(wxEVT_AUI_PANE_CLOSE, [this](wxAuiManagerEvent& evt) {
+        wxAuiPaneInfo* pane   = evt.GetPane();
+        wxWindow*      window = pane != nullptr ? pane->window : nullptr;
+        const auto     it     = m_dock_panes.find(window);
+        if (it == m_dock_panes.end())
+            return;
+        if (!it->second.destroy_on_close) {
+            it->second.shown = false;
+            if (it->second.on_close)
+                it->second.on_close();
+            return;
+        }
+        std::function<void()> on_close = std::move(it->second.on_close);
+        m_dock_panes.erase(it);
+        if (on_close)
+            on_close();
+    });
 
     m_default_window_layout = m_aui_mgr.SavePerspective();
 
@@ -11178,6 +11254,14 @@ void Plater::priv::update_sidebar(bool force_update) {
         }
     }
 
+    for (const auto& [window, dock_pane] : m_dock_panes) {
+        wxAuiPaneInfo& pane = m_aui_mgr.GetPane(window);
+        if (pane.IsOk() && pane.IsShown() != dock_pane_visible(dock_pane, pane)) {
+            pane.Show(!pane.IsShown());
+            needs_update = true;
+        }
+    }
+
     if (needs_update) {
         notification_manager->set_sidebar_collapsed(sidebar.IsShown());
         m_aui_mgr.Update();
@@ -11187,8 +11271,139 @@ void Plater::priv::update_sidebar(bool force_update) {
 void Plater::priv::reset_window_layout()
 {
     m_aui_mgr.LoadPerspective(m_default_window_layout, false);
+    // The default layout lists no plugin panes. Put each one back to the visibility it had.
+    for (const auto& [window, dock_pane] : m_dock_panes)
+        if (wxAuiPaneInfo& pane = m_aui_mgr.GetPane(window); pane.IsOk())
+            pane.Show(dock_pane_visible(dock_pane, pane));
     sidebar_layout.is_collapsed = false;
     update_sidebar(true);
+}
+
+bool Plater::priv::dock_pane_visible(const DockPane& dock_pane, const wxAuiPaneInfo& pane) const
+{
+    // A floating pane is a top-level window, so it stays up when the plater page is hidden.
+    return dock_pane.shown && (!pane.IsFloating() || sidebar_layout.show);
+}
+
+void Plater::priv::add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
+                                 const wxSize& size, std::function<void()> on_close, bool destroy_on_close,
+                                 bool caption_visible)
+{
+    const wxString base_name   = wxString::FromUTF8(name);
+    wxString       unique_name = base_name;
+    for (int i = 2; m_aui_mgr.GetPane(unique_name).IsOk(); ++i)
+        unique_name = base_name + wxString::Format("#%d", i);
+
+    const wxSize  pixels = q->FromDIP(size);
+    wxAuiPaneInfo info;
+    info.Name(unique_name)
+        .Caption(caption)
+        .CaptionVisible(caption_visible)
+        .CloseButton(caption_visible)
+        .BestSize(pixels)
+        .FloatingSize(pixels)
+        .DestroyOnClose(destroy_on_close);
+    if (!caption_visible)
+        info.TopDockable(false).BottomDockable(false).Floatable(false);
+    if (dock == "left")
+        info.Left();
+    else if (dock == "bottom")
+        info.Bottom();
+    else
+        info.Right();
+    if (dock == "float")
+        info.Float();
+
+    // The saved perspective is applied at startup, before this pane's window exists.
+    // Read this pane's own entry back when the plugin creates it again.
+    const std::string saved = aui_pane_layout_entry(wxGetApp().app_config->get("window_layout"), unique_name.utf8_string());
+    if (!saved.empty()) {
+        m_aui_mgr.LoadPaneInfo(wxString::FromUTF8(saved), info);
+        info.Caption(caption).CaptionVisible(caption_visible).CloseButton(caption_visible).DestroyOnClose(destroy_on_close).Show();
+        if (!caption_visible)
+            info.Dock().TopDockable(false).BottomDockable(false).Floatable(false);
+    }
+
+    if ((m_aui_mgr.GetFlags() & wxAUI_MGR_ALLOW_FLOATING) == 0) {
+        info.Dock().Floatable(false);
+        if (info.dock_direction == wxAUI_DOCK_NONE)
+            info.Right();
+    }
+
+    const DockPane& dock_pane = m_dock_panes[window] = DockPane{std::move(on_close), true, destroy_on_close};
+    info.Show(dock_pane_visible(dock_pane, info));
+    m_aui_mgr.AddPane(window, info);
+    m_aui_mgr.track_docked_size(window);
+    m_aui_mgr.Update();
+}
+
+void Plater::priv::toggle_ai_print_assistant()
+{
+    if (!m_ai_assistant) {
+        m_ai_assistant  = create_ai_print_assistant(q, q, [this] { toggle_ai_print_assistant(); });
+        wxWindow* panel = m_ai_assistant;
+        // wxWindowDestroyEvent propagates from child widgets up to m_ai_assistant (e.g. clearing messages in New chat
+        // or closing modal dialogs parented to it). Ignore child destructions and let the event continue propagating.
+        m_ai_assistant->Bind(wxEVT_DESTROY, [this, panel](wxWindowDestroyEvent& evt) {
+            if (evt.GetEventObject() == panel && m_ai_assistant == panel)
+                m_ai_assistant = nullptr;
+            evt.Skip();
+        });
+        add_dock_pane(m_ai_assistant, "ai_assistant", _L("AI Assistant"), "right", wxSize(400, 640),
+                      [this] {
+                          suspend_ai_print_assistant();
+                          set_current_canvas_as_dirty();
+                      },
+                      /*destroy_on_close=*/false, /*caption_visible=*/false);
+        set_current_canvas_as_dirty();
+        return;
+    }
+    const bool shown = is_ai_print_assistant_shown();
+    if (shown)
+        suspend_ai_print_assistant();
+    show_dock_pane(m_ai_assistant, !shown);
+    set_current_canvas_as_dirty();
+}
+
+bool Plater::priv::is_ai_print_assistant_shown() const
+{
+    if (!m_ai_assistant)
+        return false;
+    const auto it = m_dock_panes.find(m_ai_assistant);
+    return it != m_dock_panes.end() && it->second.shown;
+}
+
+void Plater::priv::suspend_ai_print_assistant()
+{
+    if (m_ai_assistant)
+        Slic3r::GUI::suspend_ai_print_assistant(m_ai_assistant);
+}
+
+void Plater::priv::update_ai_print_assistant_theme()
+{
+    if (m_ai_assistant)
+        Slic3r::GUI::update_ai_print_assistant_theme(m_ai_assistant);
+}
+
+void Plater::priv::remove_dock_pane(wxWindow* window)
+{
+    m_dock_panes.erase(window);
+    if (m_aui_mgr.DetachPane(window))
+        m_aui_mgr.Update();
+    window->Destroy();
+}
+
+void Plater::priv::show_dock_pane(wxWindow* window, bool show)
+{
+    const auto     it   = m_dock_panes.find(window);
+    wxAuiPaneInfo& pane = m_aui_mgr.GetPane(window);
+    if (it == m_dock_panes.end() || !pane.IsOk())
+        return;
+    it->second.shown = show;
+    if (pane.IsShown() == dock_pane_visible(it->second, pane))
+        return;
+    pane.Show(!pane.IsShown());
+    m_aui_mgr.Update();
 }
 
 Sidebar::DockingState Plater::priv::get_sidebar_docking_state() {
@@ -13338,7 +13553,14 @@ void Plater::priv::remove(size_t obj_idx)
         view3D->enable_layers_editing(false);
 
     m_worker.cancel_all();
+    std::string obj_name = (obj_idx < model.objects.size()) ? model.objects[obj_idx]->name : std::to_string(obj_idx);
     model.delete_object(obj_idx);
+    {
+        LifecycleEventContext ctx;
+        ctx.name = obj_name;
+        ctx.code = LifecycleEvtCode::Ok;
+        fire_lifecycle_event(LifecycleEvent::ObjectDeleted, ctx);
+    }
     //BBS: notify partplate the instance removed
     partplate_list.notify_instance_removed(obj_idx, -1);
     update();
@@ -13374,7 +13596,14 @@ bool Plater::priv::delete_object_from_model(size_t obj_idx, bool refresh_immedia
     if (obj->is_cut())
         sidebar->obj_list()->invalidate_cut_info_for_object(obj_idx);
 
+    std::string obj_name = obj->name;
     model.delete_object(obj_idx);
+    {
+        LifecycleEventContext ctx;
+        ctx.name = obj_name;
+        ctx.code = LifecycleEvtCode::Ok;
+        fire_lifecycle_event(LifecycleEvent::ObjectDeleted, ctx);
+    }
     //BBS: notify partplate the instance removed
     partplate_list.notify_instance_removed(obj_idx, -1);
 
@@ -13423,6 +13652,14 @@ void Plater::priv::delete_all_objects_from_model()
 
 void Plater::priv::reset(bool apply_presets_change)
 {
+    const std::string closed_project_name = into_u8(get_project_filename());
+    if (!closed_project_name.empty() || !model.objects.empty()) {
+        LifecycleEventContext ctx;
+        ctx.name = closed_project_name;
+        ctx.code = LifecycleEvtCode::Ok;
+        fire_lifecycle_event(LifecycleEvent::ProjectClosed, ctx);
+    }
+
     Plater::TakeSnapshot snapshot(q, "Reset Project", UndoRedo::SnapshotType::ProjectSeparator);
 
     clear_warnings();
@@ -13908,6 +14145,7 @@ unsigned int Plater::priv::update_background_process(bool force_validation, bool
         // update string by type
         q->post_process_string_object_exception(err);
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": validate err=%1%, warning=%2%")%err.string%warning.string;
+        last_validation = {partplate_list.get_curr_plate_index(), err.string.empty() ? "ok" : "error", err.string, warning.string};
 
         if (err.string.empty()) {
             // Pass a warning from validation and either show a notification,
@@ -13987,6 +14225,7 @@ unsigned int Plater::priv::update_background_process(bool force_validation, bool
         actualize_object_warnings(*this->background_process.current_print());
         show_warning_dialog = false;
         process_completed_with_error = -1;
+        last_slicing = {};
     }
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", Line %1%: was_running = %2%, running %3%, invalidated=%4%, return_state=%5%, internal_cancel=%6%")
@@ -15634,6 +15873,7 @@ void Plater::priv::on_slicing_began()
         SNAP_LOG_INFO(SnapLog::v1::SnapEvent::SLICE_START, ext, "slice start");
     }
     m_slice_timing_active = true;
+    last_slicing          = {partplate_list.get_curr_plate_index(), "running"};
     clear_warnings();
     notification_manager->close_notification_of_type(NotificationType::SignDetected);
     notification_manager->close_notification_of_type(NotificationType::ExportFinished);
@@ -15864,6 +16104,65 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": ignore this event %1%") % evt.status();
         return;
     }
+    bool out_of_memory = false;
+    if (evt.error()) {
+        try {
+            evt.rethrow_exception();
+        } catch (const std::bad_alloc&) {
+            out_of_memory = true;
+        } catch (...) {
+        }
+        // Release the OOM bulk FIRST, before anything that allocates
+        // (format_error_message rethrows and builds strings) and independent
+        // of the popup-menu tracking below: the memory must go back no
+        // matter who consumes the message later. These steps are release-only
+        // plus one KB-level report, running after gigabytes were just
+        // returned - a secondary failure here is accepted (it ends in the
+        // generic terminate) rather than wrapped again.
+        if (out_of_memory) {
+            if (auto *gcode_result = this->background_process.get_current_gcode_result())
+                gcode_result->reset();
+            if (this->printer_technology == ptFFF) {
+                if (this->background_process.m_fff_print)
+                    this->background_process.m_fff_print->clear();
+            } else {
+                if (this->background_process.m_sla_print)
+                    this->background_process.m_sla_print->clear();
+            }
+            // Schedule the rescue dialog BEFORE the report: the CallAfter is a
+            // cheap queue push while the report builds strings - if the report
+            // itself dies on this unguarded event path, the user at least
+            // keeps the scheduled rescue (review trade-off, no extra wrapping).
+            q->CallAfter([plater = q] { plater->offer_save_on_low_memory(); });
+            // The OOM report lives at the catch sites (not in the new handler):
+            // the stack has unwound and the slicing data was just released, so
+            // running the Sentry SDK is safe here.
+            Slic3r::sentryReportLog(Slic3r::SENTRY_LOG_FATAL,
+                                    "memory allocation failed (out of memory, background slicing)",
+                                    "on_process_completed", "out_of_memory", "true");
+            // The toolpath renderer keeps its own CPU-side copy of the move
+            // data (PathLayerStack per-node tables) which the gcode-result
+            // reset above does not touch. reset() drops the whole preview
+            // side (CPU + GPU) and the next successful slice rebuilds it.
+            this->preview->get_canvas3d()->get_gcode_viewer().reset();
+#ifdef _WIN32
+            HeapCompact(GetProcessHeap(), 0);
+#endif
+        }
+    }
+    const auto [error_message, error_object_ids] =
+        evt.error() ? evt.format_error_message() : std::pair<std::string, std::vector<size_t>>{};
+    last_slicing = {partplate_list.get_curr_plate_index(), evt.error() ? "error" : evt.cancelled() ? "cancelled" : "finished"};
+    if (evt.error())
+        last_slicing.error = error_message;
+    {
+        auto ctx = evt.lifecycle_context();
+        if (ctx.source.empty())
+            ctx.source = "Synthetic";
+        ctx.code = evt.cancelled() ? LifecycleEvtCode::Warn : (evt.error() ? LifecycleEvtCode::Error : LifecycleEvtCode::Ok);
+        ctx.msg = evt.cancelled() ? "cancelled" : error_message;
+        fire_lifecycle_event(LifecycleEvent::SlicingJobComplete, ctx);
+    }
     //BBS: add project slice logic
     bool is_finished = !m_slice_all || (m_cur_slice_plate == (partplate_list.get_plate_count() - 1));
 
@@ -15923,51 +16222,6 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
     // This bool stops showing export finished notification even when process_completed_with_error is false
     bool has_error = false;
     if (evt.error()) {
-        bool out_of_memory = false;
-        try {
-            evt.rethrow_exception();
-        } catch (const std::bad_alloc&) {
-            out_of_memory = true;
-        } catch (...) {
-        }
-        // Release the OOM bulk FIRST, before anything that allocates
-        // (format_error_message rethrows and builds strings) and independent
-        // of the popup-menu tracking below: the memory must go back no
-        // matter who consumes the message later. These steps are release-only
-        // plus one KB-level report, running after gigabytes were just
-        // returned - a secondary failure here is accepted (it ends in the
-        // generic terminate) rather than wrapped again.
-        if (out_of_memory) {
-            if (auto *gcode_result = this->background_process.get_current_gcode_result())
-                gcode_result->reset();
-            if (this->printer_technology == ptFFF) {
-                if (this->background_process.m_fff_print)
-                    this->background_process.m_fff_print->clear();
-            } else {
-                if (this->background_process.m_sla_print)
-                    this->background_process.m_sla_print->clear();
-            }
-            // Schedule the rescue dialog BEFORE the report: the CallAfter is a
-            // cheap queue push while the report builds strings - if the report
-            // itself dies on this unguarded event path, the user at least
-            // keeps the scheduled rescue (review trade-off, no extra wrapping).
-            q->CallAfter([plater = q] { plater->offer_save_on_low_memory(); });
-            // The OOM report lives at the catch sites (not in the new handler):
-            // the stack has unwound and the slicing data was just released, so
-            // running the Sentry SDK is safe here.
-            Slic3r::sentryReportLog(Slic3r::SENTRY_LOG_FATAL,
-                                    "memory allocation failed (out of memory, background slicing)",
-                                    "on_process_completed", "out_of_memory", "true");
-            // The toolpath renderer keeps its own CPU-side copy of the move
-            // data (PathLayerStack per-node tables) which the gcode-result
-            // reset above does not touch. reset() drops the whole preview
-            // side (CPU + GPU) and the next successful slice rebuilds it.
-            this->preview->get_canvas3d()->get_gcode_viewer().reset();
-#ifdef _WIN32
-            HeapCompact(GetProcessHeap(), 0);
-#endif
-        }
-        auto message = evt.format_error_message();
         // The low-memory dialog was already scheduled inside the release block
         // above (before the report), so it also runs for an OOM that arrived
         // while a popup menu was tracked (the menu is closed by the time the
@@ -15978,22 +16232,21 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
                 // menu. We postpone the error message instead. An OOM takes the
                 // scheduled low-memory dialog above - postponing here as well
                 // would pop two dialogs once the menu closes.
-                q->m_tracking_popup_menu_error_message = message.first;
+                q->m_tracking_popup_menu_error_message = error_message;
             } else {
                 if (!out_of_memory) {
-                    show_error(q, message.first, message.second.size() != 0 && message.second[0] != 0);
+                    show_error(q, error_message, !error_object_ids.empty() && error_object_ids.front() != 0);
                 }
-
                 notification_manager->set_slicing_progress_hidden();
             }
         } else {
             std::vector<const ModelObject *> ptrs;
-            for (auto oid : message.second)
+            for (auto oid : error_object_ids)
             {
                 const PrintObject *print_object = this->background_process.m_fff_print->get_object(ObjectID(oid));
                 if (print_object) { ptrs.push_back(print_object->model_object()); }
             }
-            notification_manager->push_slicing_error_notification(message.first, ptrs);
+            notification_manager->push_slicing_error_notification(error_message, ptrs);
         }
         if (evt.invalidate_plater())
         {
@@ -16007,6 +16260,7 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
         }
         has_error = true;
         is_finished = true;
+        SNAP_LOG_BATCH(Error, "slice failed", {"eventName","slice_failed"}, {"reason", error_message});
     }
     if (evt.cancelled()) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", cancel event, status: %1%") % evt.status();
@@ -16015,8 +16269,12 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
     }
 
     //BBS: set the current plater's slice result to valid
-    if (!this->background_process.empty())
-        this->background_process.get_current_plate()->update_slice_result_valid_state(evt.success());
+    // A failed export or upload keeps a complete FFF slice valid, so Print and Export can be run again.
+    if (!this->background_process.empty()) {
+        const bool slice_valid = evt.success() ||
+                                 (evt.export_failed() && printer_technology == ptFFF && this->background_process.finished());
+        this->background_process.get_current_plate()->update_slice_result_valid_state(slice_valid);
+    }
 
     //BBS: update the action button according to the current plate's status
     bool ready_to_slice = !this->partplate_list.get_curr_plate()->is_slice_result_valid();
@@ -18254,6 +18512,12 @@ int Plater::new_project(bool skip_confirm, bool silent, const wxString& project_
     if (!silent)
         wxGetApp().mainframe->select_tab(MainFrame::tp3DEditor);
 
+    if (!silent) {
+        LifecycleEventContext ctx;
+        ctx.code = LifecycleEvtCode::Ok;
+        fire_lifecycle_event(LifecycleEvent::NewProject, ctx);
+    }
+
     //get_partplate_list().reinit();
     //get_partplate_list().update_slice_context_to_current_plate(p->background_process);
     //p->preview->update_gcode_result(p->partplate_list.get_current_slice_result());
@@ -18427,6 +18691,12 @@ void Plater::load_project(wxString const& filename2,
         if (load_restore && originfile.IsEmpty()) {
         p->set_project_name(_L("Untitled"));
         }
+        {
+            LifecycleEventContext ctx;
+            ctx.name = into_u8(load_restore ? originfile : filename);
+            ctx.code = LifecycleEvtCode::Ok;
+            fire_lifecycle_event(LifecycleEvent::ProjectOpened, ctx);
+        }
 
     } else {
         if (using_exported_file()) {
@@ -18490,12 +18760,24 @@ int Plater::save_project(bool saveAs)
     if (filename == "<cancel>")
         return wxID_CANCEL;
 
+    {
+        LifecycleEventContext ctx;
+        ctx.name = into_u8(filename);
+        ctx.code = LifecycleEvtCode::Ok;
+        fire_lifecycle_event(LifecycleEvent::ProjectBeforeSave, ctx);
+    }
     //BBS export 3mf without gcode
     if (export_3mf(into_path(filename), SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::FullPathSources) < 0) {
         report_project_save_result(into_path(filename), false, saveAs);
         MessageDialog(this, _L("Failed to save the project.\nPlease check whether the folder exists online or if other programs open the project file."),
             _L("Save project"), wxOK | wxICON_WARNING).ShowModal();
         return wxID_CANCEL;
+    }
+    {
+        LifecycleEventContext ctx;
+        ctx.name = into_u8(filename);
+        ctx.code = LifecycleEvtCode::Ok;
+        fire_lifecycle_event(LifecycleEvent::ProjectAfterSave, ctx);
     }
 
     Slic3r::remove_backup(model(), false);
@@ -20849,6 +21131,22 @@ Sidebar::DockingState Plater::get_sidebar_docking_state() const { return p->get_
 
 void Plater::reset_window_layout() { p->reset_window_layout(); }
 
+void Plater::add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
+                           const wxSize& size, std::function<void()> on_close, bool destroy_on_close)
+{
+    p->add_dock_pane(window, name, caption, dock, size, std::move(on_close), destroy_on_close);
+}
+
+void Plater::remove_dock_pane(wxWindow* window) { p->remove_dock_pane(window); }
+
+void Plater::show_dock_pane(wxWindow* window, bool show) { p->show_dock_pane(window, show); }
+
+void Plater::toggle_ai_print_assistant() { p->toggle_ai_print_assistant(); }
+bool Plater::is_ai_print_assistant_shown() const { return p->is_ai_print_assistant_shown(); }
+void Plater::suspend_ai_print_assistant() { p->suspend_ai_print_assistant(); }
+void Plater::update_ai_print_assistant_theme() { p->update_ai_print_assistant_theme(); }
+Ops::AiPreviewSession& Plater::ai_preview_session() { return *p->m_ai_preview_session; }
+
 //BBS
 void Plater::select_curr_plate_all() { p->select_curr_plate_all(); }
 void Plater::remove_curr_plate_all() { p->remove_curr_plate_all(); }
@@ -21333,6 +21631,11 @@ void Plater::export_gcode_3mf(bool export_all)
             plate_idx = PLATE_ALL_IDX;
         const int export_result = export_3mf(output_path, SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::WithGcode | SaveStrategy::SkipModel, plate_idx); // BBS: silence
         report_gcode_3mf_export_result(output_path, export_result >= 0);
+        if (export_result < 0) {
+            // No file was written (e.g. a post-processing script or pipeline plugin failed), don't report a successful export.
+            p->exporting_status = ExportingStatus::NOT_EXPORTING;
+            return;
+        }
 
         RemovableDriveManager& removable_drive_manager = *wxGetApp().removable_drive_manager();
 
@@ -21352,12 +21655,61 @@ void Plater::send_gcode_finish(wxString name)
     p->notification_manager->push_exporting_finished_notification(out_str, "", false);
 }
 
+namespace {
+
+// export_3mf() assigns archive paths to previously unsaved SVGs. Puts them back, so an export that
+// is not a project save does not change what a later project save writes.
+class SvgArchivePathsRestorer
+{
+public:
+    explicit SvgArchivePathsRestorer(Model& model)
+    {
+        for (ModelObject* object : model.objects)
+            for (ModelVolume* volume : object->volumes)
+                if (volume != nullptr && volume->emboss_shape.has_value() && volume->emboss_shape->svg_file.has_value()) {
+                    std::string* path_in_3mf = &volume->emboss_shape->svg_file->path_in_3mf;
+                    m_paths.emplace_back(path_in_3mf, *path_in_3mf);
+                }
+    }
+    ~SvgArchivePathsRestorer() { restore(); }
+    SvgArchivePathsRestorer(const SvgArchivePathsRestorer&)            = delete;
+    SvgArchivePathsRestorer& operator=(const SvgArchivePathsRestorer&) = delete;
+
+    void restore()
+    {
+        for (const auto& saved : m_paths)
+            *saved.first = saved.second;
+    }
+
+private:
+    std::vector<std::pair<std::string*, std::string>> m_paths;
+};
+
+} // namespace
+
 void Plater::export_core_3mf()
 {
     wxString path = p->get_export_file(FT_3MF);
     if (path.empty()) { return; }
     const std::string path_u8 = into_u8(path);
     export_3mf(path_u8, SaveStrategy::Silence);
+}
+
+bool Plater::export_3mf_copy(const boost::filesystem::path& output_path)
+{
+    Model&                  model = p->model;
+    SvgArchivePathsRestorer svg_paths(model);
+
+    // With no design info, export_3mf() writes the signed-in account's user id as the designer; an
+    // empty one keeps it out. export_3mf() also drops design info without a designer name afterwards.
+    const std::shared_ptr<ModelDesignInfo> design_info = model.design_info;
+    if (design_info == nullptr)
+        model.design_info = std::make_shared<ModelDesignInfo>();
+    ScopeGuard restore_design_info([&model, design_info]() { model.design_info = design_info; });
+
+    // The project save's layout, plus Silence so the project file name stays as it is. Unlike a save
+    // it never adds FullPathSources: a copy is for sharing, and those are paths on this machine.
+    return export_3mf(output_path, SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::Silence) == 0;
 }
 
 // Following lambda generates a combined mesh for export with normals pointing outwards.
@@ -21887,6 +22239,48 @@ int Plater::export_3mf(const boost::filesystem::path& output_path, SaveStrategy 
     PlateDataPtrs plate_data_list;
     p->partplate_list.store_to_3mf_structure(plate_data_list, (strategy & SaveStrategy::WithGcode || strategy & SaveStrategy::WithSliceInfo), export_plate_idx);
 
+    // Orca: non-BBL G-code isn't post-processed in place, so run classic scripts (for non-BBL) and
+    // slicing pipeline plugins (for all FFF plates) on a copy before packing the 3mf.
+    std::vector<std::string> pp_tmp_files;
+    ScopeGuard remove_pp_tmp_files([&pp_tmp_files]() {
+        for (const std::string& f : pp_tmp_files) {
+            boost::system::error_code ec;
+            boost::filesystem::remove(f, ec);
+        }
+    });
+
+    // Backups (SkipStatic) don't pack G-code, so don't run user scripts or plugins for them.
+    if ((strategy & SaveStrategy::WithGcode) && !(strategy & SaveStrategy::SkipStatic) &&
+        p->printer_technology == ptFFF) {
+        const bool run_classic = !wxGetApp().preset_bundle->is_bbl_vendor();
+        try {
+            for (PlateData* pd : plate_data_list) {
+                if (pd == nullptr || pd->gcode_file.empty())
+                    continue;
+                PartPlate* plate = p->partplate_list.get_plate(pd->plate_index);
+                if (plate == nullptr)
+                    continue;
+                PrintBase* print = nullptr;
+                plate->get_print(&print, nullptr, nullptr);
+                Print* fff_print = dynamic_cast<Print*>(print);
+                if (fff_print == nullptr)
+                    continue;
+
+                std::string src_path    = pd->gcode_file; // in/out: becomes the post-processed copy if a script or plugin ran
+                std::string output_name = path_u8;        // scripts see the real target; a rename is ignored for 3mf
+                if (run_post_process_scripts(
+                        src_path, true, "File", output_name, fff_print->full_print_config(), run_classic, true, fff_print)) {
+                    pp_tmp_files.push_back(src_path);
+                    pd->gcode_file = src_path;
+                }
+            }
+        } catch (const std::exception& ex) {
+            release_PlateData_list(plate_data_list);
+            show_error(this, ex.what(), false);
+            return -1;
+        }
+    }
+
     // BBS: backup
     PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
     std::vector<Preset*> project_presets = preset_bundle.get_current_project_embedded_presets();
@@ -22055,6 +22449,9 @@ void Plater::export_toolpaths_to_obj() const
 //BBS: add multiple plate reslice logic
 bool Plater::reslice(const std::string& trigger)
 {
+    Print* pipeline_print = p->background_process.fff_print();
+    const bool pipeline_active = printer_technology() == ptFFF && pipeline_print != nullptr &&
+                                 pipeline_print->pipeline_reslice_required();
     p->partplate_list.set_filament_group_dirty(false);
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", Line %1%: enter, process_completed_with_error=%2%")%__LINE__ %p->process_completed_with_error;
     // There is "invalid data" button instead "slice now"
@@ -22062,7 +22459,8 @@ bool Plater::reslice(const std::string& trigger)
     {
         BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << boost::format(": process_completed_with_error, return directly");
         reset_gcode_toolpaths();
-        return true;
+        if (!pipeline_active)
+            return true;
     }
 
     // In case SLA gizmo is in editing mode, refuse to continue
@@ -22077,6 +22475,12 @@ bool Plater::reslice(const std::string& trigger)
         BOOST_LOG_TRIVIAL(error) << "Could not stop UI job within "
                                  << timeout_ms << " milliseconds timeout!";
         return true;
+    }
+
+    // Explicit plugin reslicing must get past the GUI's finished-result shortcut.
+    if (pipeline_active) {
+        p->background_process.stop();
+        pipeline_print->invalidate_pipeline_cache();
     }
 
     // Orca: regenerate CalibPressureAdvancePattern custom G-code to apply changes
@@ -24477,6 +24881,14 @@ void Plater::changed_object(ModelObject &object){
     GLCanvas3D* canvas = get_current_canvas3D();
     if (canvas)
         canvas->requires_check_outside_state();
+
+    if (!is_loading_project()) {
+        LifecycleEventContext ctx;
+        ctx.name = object.name;
+        ctx.id = std::to_string(object.id().id);
+        ctx.source = "geometry";
+        fire_lifecycle_event(LifecycleEvent::ObjectChanged, ctx);
+    }
 }
 
 void Plater::changed_object(int obj_idx)
@@ -24513,6 +24925,19 @@ void Plater::changed_objects(const std::vector<size_t>& object_idxs)
 
     // update print
     this->p->schedule_background_process();
+
+    if (!is_loading_project()) {
+        for (size_t obj_idx : object_idxs) {
+            if (obj_idx >= p->model.objects.size() || p->model.objects[obj_idx] == nullptr)
+                continue;
+            LifecycleEventContext ctx;
+            ctx.name = p->model.objects[obj_idx]->name;
+            ctx.id = std::to_string(p->model.objects[obj_idx]->id().id);
+            ctx.index = static_cast<int>(obj_idx);
+            ctx.source = "geometry";
+            fire_lifecycle_event(LifecycleEvent::ObjectChanged, ctx);
+        }
+    }
 }
 
 void Plater::schedule_background_process(bool schedule/* = true*/)
@@ -24980,6 +25405,7 @@ void Plater::validate_current_plate(bool& model_fits, bool& validate_error)
         // update string by type
         post_process_string_object_exception(err);
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": validate err=%1%, warning=%2%, model_fits %3%")%err.string%warning.string %model_fits;
+        p->last_validation = {p->partplate_list.get_curr_plate_index(), err.string.empty() ? "ok" : "error", err.string, warning.string};
 
         if (err.string.empty()) {
             // Print::validate() passed, but GUI-layer blockers (filament temp
@@ -25372,6 +25798,14 @@ bool Plater::is_background_process_slicing() const
 {
     return p->m_is_slicing;
 }
+
+bool Plater::is_background_process_running() const
+{
+    return p->background_process.running();
+}
+
+Plater::NativeCheckResult Plater::last_validation_result() const { return p->last_validation; }
+Plater::NativeCheckResult Plater::last_slicing_result() const { return p->last_slicing; }
 
 //BBS: update slicing context
 void Plater::update_slicing_context_to_current_partplate()

@@ -14,6 +14,10 @@ set(SLIC3R_GUI_SOURCES
     GUI/3DBed.hpp
     GUI/3DScene.cpp
     GUI/3DScene.hpp
+    GUI/AIModelTools.cpp
+    GUI/AIModelTools.hpp
+    GUI/AIPrintAssistantDialog.cpp
+    GUI/AIPrintAssistantDialog.hpp
     GUI/AMSMaterialsSetting.cpp
     GUI/AMSMaterialsSetting.hpp
     GUI/AMSSetting.cpp
@@ -394,6 +398,15 @@ set(SLIC3R_GUI_SOURCES
     GUI/PathRenderer.hpp
     GUI/PhysicalPrinterDialog.cpp
     GUI/PhysicalPrinterDialog.hpp
+    GUI/PluginPickerDialog.cpp
+    GUI/PluginPickerDialog.hpp
+    GUI/PluginsConfigDialog.cpp
+    GUI/PluginsConfigDialog.hpp
+    GUI/PluginsDialog.cpp
+    GUI/PluginsDialog.hpp
+    GUI/PluginSort.hpp
+    GUI/PluginSource.hpp
+    GUI/PluginStatus.hpp
     GUI/PlateSettingsDialog.cpp
     GUI/PlateSettingsDialog.hpp
     GUI/Plater.cpp
@@ -606,6 +619,16 @@ set(SLIC3R_GUI_SOURCES
     Utils/GatewayService.hpp
     Utils/HexFile.cpp
     Utils/HexFile.hpp
+    Utils/AIPrintAssistantProvider.cpp
+    Utils/AIPrintAssistantChat.cpp
+    Utils/AIPrintAssistantChat.hpp
+    Utils/AIOpenSCAD.cpp
+    Utils/AIOpenSCAD.hpp
+    Utils/AIPrintAssistantCredentials.cpp
+    Utils/AIPrintAssistantCredentials.hpp
+    Utils/AIChatMarkdown.cpp
+    Utils/AIChatMarkdown.hpp
+    Utils/AIPrintAssistantProvider.hpp
     Utils/Http.cpp
     Utils/Http.hpp
     Utils/InstanceID.cpp
@@ -668,6 +691,7 @@ if (WIN32)
             GUI/dark_mode/UAHMenuBar.hpp
             GUI/dark_mode.hpp
             GUI/dark_mode.cpp
+            GUI/Mcp/ScreenCapture_win.cpp
         )
 endif ()
 
@@ -713,8 +737,97 @@ if(ORCA_UPDATER_SIG_KEY_B64)
 endif()
 
 if(WIN32 AND SLIC3R_WIDGET_INSPECTOR)
-    list(APPEND SLIC3R_GUI_SOURCES GUI/WidgetInspector.cpp GUI/WidgetInspector.hpp)
+    list(APPEND SLIC3R_GUI_SOURCES
+        GUI/WidgetInspector.cpp
+        GUI/WidgetInspector.hpp)
 endif()
+
+list(APPEND SLIC3R_GUI_SOURCES
+    GUI/AgentActivityPanel.cpp
+    GUI/AgentActivityPanel.hpp
+    GUI/Operations/AiPreviewOps.cpp
+    GUI/Operations/AiPreviewOps.hpp
+    GUI/Operations/FilamentOps.cpp
+    GUI/Operations/FilamentOps.hpp
+    GUI/Operations/ObjectOps.cpp
+    GUI/Operations/ObjectOps.hpp
+    GUI/Operations/Outcome.cpp
+    GUI/Operations/Outcome.hpp
+    GUI/Operations/PlateOps.cpp
+    GUI/Operations/PlateOps.hpp
+    GUI/Operations/PluginOps.cpp
+    GUI/Operations/PluginOps.hpp
+    GUI/Operations/PreferenceOps.cpp
+    GUI/Operations/PreferenceOps.hpp
+    GUI/Operations/PresetOps.cpp
+    GUI/Operations/PresetOps.hpp
+    GUI/Operations/PrinterOps.cpp
+    GUI/Operations/PrinterOps.hpp
+    GUI/Operations/ProjectOps.cpp
+    GUI/Operations/ProjectOps.hpp
+    GUI/Operations/UiThread.cpp
+    GUI/Operations/UiThread.hpp
+    GUI/Mcp/AutomationRuntime.cpp
+    GUI/Mcp/AutomationRuntime.hpp
+    GUI/Mcp/McpEndpoint.cpp
+    GUI/Mcp/McpEndpoint.hpp
+    GUI/Mcp/McpPluginCaller.cpp
+    GUI/Mcp/McpPluginCaller.hpp
+    GUI/Mcp/McpTools.hpp
+    GUI/Mcp/MkvWriter.cpp
+    GUI/Mcp/MkvWriter.hpp
+    GUI/Mcp/ModalTracker.cpp
+    GUI/Mcp/ModalTracker.hpp
+    GUI/Mcp/NativeCommands.cpp
+    GUI/Mcp/NativeCommands.hpp
+    GUI/Mcp/ScreenCapture.cpp
+    GUI/Mcp/ScreenCapture.hpp
+    GUI/Mcp/UiInspector.cpp
+    GUI/Mcp/UiInspector.hpp
+    GUI/Mcp/Tools/AppTools.cpp
+    GUI/Mcp/Tools/AiModelMcpTools.cpp
+    GUI/Mcp/Tools/AiTools.cpp
+    GUI/Mcp/Tools/CatalogTools.cpp
+    GUI/Mcp/Tools/DialogTools.cpp
+    GUI/Mcp/Tools/FilamentTools.cpp
+    GUI/Mcp/Tools/GuiTools.cpp
+    GUI/Mcp/Tools/ObjectTools.cpp
+    GUI/Mcp/Tools/PlateTools.cpp
+    GUI/Mcp/Tools/PluginTools.cpp
+    GUI/Mcp/Tools/PresetTools.cpp
+    GUI/Mcp/Tools/PrinterTools.cpp
+    GUI/Mcp/Tools/ProjectTools.cpp
+    GUI/Mcp/Tools/RecordingTools.cpp
+    GUI/Mcp/Tools/ViewTools.cpp
+)
+
+list(APPEND SLIC3R_GUI_SOURCES
+    plugin/CloudPluginService.cpp
+    plugin/PluginAuditManager.cpp
+    plugin/PluginConfig.cpp
+    plugin/PluginFsUtils.cpp
+    plugin/PluginHooks.cpp
+    plugin/PluginLoader.cpp
+    plugin/PluginManager.cpp
+    plugin/PluginOperations.cpp
+    plugin/PluginOperations.hpp
+    plugin/PluginResolver.cpp
+    plugin/PythonInterpreter.cpp
+    plugin/PythonPluginBridge.cpp
+    plugin/host/PluginHostData.cpp
+    plugin/host/PluginHostScene.cpp
+    plugin/host/PluginHostPresets.cpp
+    plugin/host/PluginHostPresets.hpp
+    plugin/host/PluginHostTools.cpp
+    plugin/host/PluginHostTools.hpp
+    plugin/host/PluginHostUi.cpp
+    plugin/host/PluginHostUi.hpp
+    plugin/host/PluginPages.cpp
+    plugin/host/PluginPages.hpp
+    plugin/pluginTypes/pages/PagesPluginCapability.cpp
+    plugin/pluginTypes/script/ScriptPluginCapability.cpp
+    plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.cpp
+)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/GeneratedConfig.hpp.in
                ${CMAKE_CURRENT_BINARY_DIR}/GeneratedConfig.hpp
@@ -813,13 +926,84 @@ endif()
 encoding_check(libslic3r_gui)
 
 find_package(libnoise REQUIRED)
+
+# Bundled CPython lives in the deps prefix. pybind11 is headers only.
+# Search only that prefix. A system interpreter of another version must not be selected.
+set(_bundled_python_version "3.12.13")
+set(_bundled_python_abi "312")
+string(REGEX REPLACE "^([0-9]+\\.[0-9]+)\\..*$" "\\1" _bundled_python_version_short "${_bundled_python_version}")
+set(_bundled_python_root "${CMAKE_PREFIX_PATH}/libpython")
+set(Python3_ROOT_DIR "${_bundled_python_root}" CACHE PATH "Root directory for bundled Python" FORCE)
+set(Python3_USE_STATIC_LIBS OFF)
+set(Python3_FIND_STRATEGY LOCATION)
+set(Python3_FIND_IMPLEMENTATIONS CPython)
+if(WIN32)
+    set(Python3_FIND_REGISTRY NEVER)
+    set(Python3_EXECUTABLE "${_bundled_python_root}/python.exe" CACHE FILEPATH "Bundled Python executable" FORCE)
+    set(Python3_INCLUDE_DIR "${_bundled_python_root}/include" CACHE PATH "Bundled Python include directory" FORCE)
+    set(Python3_LIBRARY "${_bundled_python_root}/libs/python${_bundled_python_abi}.lib" CACHE FILEPATH "Bundled Python embed import library" FORCE)
+elseif(APPLE)
+    set(Python3_FIND_FRAMEWORK NEVER)
+    find_program(_bundled_python_executable
+        NAMES python${_bundled_python_version_short} python3
+        PATHS "${_bundled_python_root}/bin"
+        NO_DEFAULT_PATH)
+    find_path(_bundled_python_include_dir
+        NAMES Python.h
+        PATHS
+            "${_bundled_python_root}/include/python${_bundled_python_version_short}"
+            "${_bundled_python_root}/include"
+        NO_DEFAULT_PATH)
+    find_library(_bundled_python_library
+        NAMES python${_bundled_python_version_short} libpython${_bundled_python_version_short}
+        PATHS "${_bundled_python_root}/lib"
+        NO_DEFAULT_PATH)
+elseif(UNIX)
+    find_program(_bundled_python_executable
+        NAMES python${_bundled_python_version_short} python3
+        PATHS "${_bundled_python_root}/bin"
+        NO_DEFAULT_PATH)
+    find_path(_bundled_python_include_dir
+        NAMES Python.h
+        PATHS "${_bundled_python_root}/include/python${_bundled_python_version_short}"
+        NO_DEFAULT_PATH)
+    find_library(_bundled_python_library
+        NAMES python${_bundled_python_version_short} libpython${_bundled_python_version_short}
+        PATHS "${_bundled_python_root}/lib"
+        NO_DEFAULT_PATH)
+endif()
+if(NOT WIN32)
+    if(NOT _bundled_python_executable)
+        message(FATAL_ERROR "Bundled Python executable not found under ${_bundled_python_root}/bin. Rebuild dependencies so libpython is installed into CMAKE_PREFIX_PATH.")
+    endif()
+    if(NOT _bundled_python_include_dir)
+        message(FATAL_ERROR "Bundled Python headers not found under ${_bundled_python_root}/include. Rebuild dependencies so libpython is installed into CMAKE_PREFIX_PATH.")
+    endif()
+    if(NOT _bundled_python_library)
+        message(FATAL_ERROR "Bundled Python library not found under ${_bundled_python_root}/lib. Rebuild dependencies so libpython is installed into CMAKE_PREFIX_PATH.")
+    endif()
+    set(Python3_EXECUTABLE "${_bundled_python_executable}" CACHE FILEPATH "Bundled Python executable" FORCE)
+    set(Python3_INCLUDE_DIR "${_bundled_python_include_dir}" CACHE PATH "Bundled Python include directory" FORCE)
+    set(Python3_LIBRARY "${_bundled_python_library}" CACHE FILEPATH "Bundled Python embed library" FORCE)
+endif()
+find_package(Python3 ${_bundled_python_version} EXACT REQUIRED COMPONENTS Interpreter Development.Embed)
+
+set(PYBIND11_NOPYTHON ON)
+find_package(pybind11 CONFIG REQUIRED)
+if(NOT TARGET pybind11::embed)
+    add_library(pybind11_embed INTERFACE)
+    target_link_libraries(pybind11_embed INTERFACE pybind11::headers Python3::Python)
+    target_compile_definitions(pybind11_embed INTERFACE PYBIND11_SIMPLE_GIL_MANAGEMENT)
+    add_library(pybind11::embed ALIAS pybind11_embed)
+endif()
+
 if(SLIC3R_GUI_HAS_EXTRA)
     # Compile-time usage requirements for the split TUs; final Apple link can
     # still resolve gui<->extra cycles that GNU ld rejects.
-    target_link_libraries(libslic3r_gui_extra libslic3r cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg)
-    target_link_libraries(libslic3r_gui libslic3r_gui_extra libslic3r cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg)
+    target_link_libraries(libslic3r_gui_extra libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg pybind11::embed)
+    target_link_libraries(libslic3r_gui libslic3r_gui_extra libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg pybind11::embed)
 else()
-    target_link_libraries(libslic3r_gui libslic3r cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg)
+    target_link_libraries(libslic3r_gui libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg pybind11::embed)
 endif()
 
 # Root fix for the L3 layer: app-layer symbols referenced by the GUI library
@@ -843,7 +1027,7 @@ target_link_libraries(libslic3r_gui app_common)
 target_link_libraries(libslic3r_gui libslic3r_widgets)
 
 if (MSVC)
-    target_link_libraries(libslic3r_gui Setupapi.lib)
+    target_link_libraries(libslic3r_gui Setupapi.lib bcrypt.lib crypt32.lib d3d11.lib dwmapi.lib runtimeobject.lib)
 elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(OrcaLinuxGLBackend)
     orca_configure_linux_gl_backend(libslic3r_gui)

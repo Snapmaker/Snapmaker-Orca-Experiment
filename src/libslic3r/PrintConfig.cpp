@@ -8,6 +8,7 @@
 
 #include "GCode/Thumbnails.hpp"
 #include <initializer_list>
+#include <cstdlib>
 #include <set>
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/format.hpp>
@@ -7105,6 +7106,35 @@ void PrintConfigDef::init_fff_params()
                      "Otherwise, the rectilinear pattern will be used by default.");
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionBool(true));
+
+    def = this->add("plugins", coStrings);
+    def->label = L("Plugins Used");
+    def->tooltip = L("Plugin capabilities referenced by this preset, stored as name;uuid;capability.");
+    def->mode = comDevelop;
+    def->set_default_value(new ConfigOptionStrings());
+
+    def = this->add("slicing_pipeline_plugin", coStrings);
+    def->label = L("Slicing Pipeline Plugin");
+    def->tooltip = L("Capability names invoked after each slicing step. The resolved references are stored in plugins.");
+    def->plugin_type = "slicing-pipeline";
+    def->gui_type = ConfigOptionDef::GUIType::plugin_picker;
+    def->full_width = true;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionStrings());
+
+    // One key per preset type (Preset::plugin_overrides_key), so the print, printer and filament
+    // overrides don't clobber each other when the presets merge into one full config.
+    for (const char* key : {"print_plugin_config_overrides", "printer_plugin_config_overrides", "filament_plugin_config_overrides"}) {
+        def = this->add(key, coString);
+        def->label = L("Capabilities");
+        def->tooltip = L("Configuration for the plugin capabilities this preset uses, overriding the global "
+                         "Capabilities configuration. Stored as a raw JSON array and edited through the dialog "
+                         "behind the button, never typed in directly.");
+        def->gui_type = ConfigOptionDef::GUIType::plugin_config;
+        def->mode = comAdvanced;
+        def->cli = ConfigOptionDef::nocli;
+        def->set_default_value(new ConfigOptionString(""));
+    }
 }
 
 void PrintConfigDef::init_extruder_option_keys()
@@ -8872,7 +8902,8 @@ std::map<std::string, std::string> validate(const FullPrintConfig &cfg, bool und
     BOOST_PP_SEQ_FOR_EACH(PRINT_CONFIG_CACHE_ELEMENT_DEFINITION, _, BOOST_PP_TUPLE_TO_SEQ(CLASSES_SEQ)) \
     int print_config_static_initializer() { \
         /* Putting a trace here to avoid the compiler to optimize out this function. */ \
-        BOOST_LOG_TRIVIAL(trace) << "Initializing StaticPrintConfigs"; \
+        if (!std::getenv("SNAPMAKER_ORCA_MCP_STDIO")) \
+            BOOST_LOG_TRIVIAL(trace) << "Initializing StaticPrintConfigs"; \
         BOOST_PP_SEQ_FOR_EACH(PRINT_CONFIG_CACHE_ELEMENT_INITIALIZATION, _, BOOST_PP_TUPLE_TO_SEQ(CLASSES_SEQ)) \
         return 1; \
     }
@@ -9352,6 +9383,24 @@ CLIMiscConfigDef::CLIMiscConfigDef()
     def->tooltip = L("Allow 3mf with newer version to be sliced.");
     def->cli_params = "option";
     def->set_default_value(new  ConfigOptionBool(false));
+
+    def = this->add("mcp", coBool);
+    def->label = L("Enable MCP HTTP server");
+    def->tooltip = L("Start the built-in MCP HTTP server for this session.");
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("mcp_port", coInt);
+    def->label = L("MCP HTTP port");
+    def->tooltip = L("Override the listening TCP port for the MCP HTTP server (0 uses configured port).");
+    def->min = 0;
+    def->max = 65535;
+    def->cli_params = "port";
+    def->set_default_value(new ConfigOptionInt(0));
+
+    def = this->add("mcp_stdio", coBool);
+    def->label = L("Run MCP stdio bridge");
+    def->tooltip = L("Run an MCP JSON-RPC stdio bridge over stdin/stdout forwarding requests to the running GUI instance.");
+    def->set_default_value(new ConfigOptionBool(false));
 }
 
 const CLIActionsConfigDef    cli_actions_config_def;

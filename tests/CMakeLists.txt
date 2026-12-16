@@ -96,6 +96,11 @@ endif()
 # --- end common link libs ---
 
 
+if (SLIC3R_GUI AND TARGET libslic3r_gui)
+    add_subdirectory(plugin_host)
+endif ()
+add_subdirectory(automation)
+
 add_subdirectory(libnest2d)
 add_subdirectory(libslic3r)
 add_subdirectory(slic3rutils)

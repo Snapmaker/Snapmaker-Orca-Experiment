@@ -19,6 +19,7 @@
 #include "ShortestPath.hpp"
 #include "MixedFilament.hpp"
 #include "Print.hpp"
+#include "LifecycleEvents.hpp"
 #include "Utils.hpp"
 #include "ClipperUtils.hpp"
 #include "libslic3r.h"
@@ -2385,6 +2386,32 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
     GCodeProcessor::s_IsBBLPrinter = print->is_BBL_printer();
     print->set_started(psGCodeExport);
 
+    struct GCodeExportEvent {
+        LifecycleEventContext context;
+        bool succeeded = false;
+        GCodeExportEvent(Print* print, const char* path) : context(print->slicing_lifecycle_context())
+        {
+            context.msg = path;
+            context.cancellation_check = [print]() { return print->canceled(); };
+            fire_lifecycle_event(LifecycleEvent::GCodeExportStarted, context);
+        }
+        ~GCodeExportEvent()
+        {
+            if (succeeded)
+                return;
+            try {
+                context.code = LifecycleEvtCode::Error;
+                fire_lifecycle_event(LifecycleEvent::GCodeExportFinished, context);
+            } catch (...) {
+            }
+        }
+        void finish()
+        {
+            succeeded = true;
+            fire_lifecycle_event(LifecycleEvent::GCodeExportFinished, context);
+        }
+    } export_event(print, path);
+
     // check if any custom gcode contains keywords used by the gcode processor to
     // produce time estimation and gcode toolpaths
     std::vector<std::pair<std::string, std::string>> validation_res = DoExport::validate_custom_gcode(*print);
@@ -2527,6 +2554,7 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
 
     BOOST_LOG_TRIVIAL(info) << "Exporting G-code finished" << log_memory_info();
     print->set_done(psGCodeExport);
+    export_event.finish();
 
     // Write the profiler measurements to file
     PROFILE_UPDATE();

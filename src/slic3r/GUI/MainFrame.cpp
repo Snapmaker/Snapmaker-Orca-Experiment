@@ -1,4 +1,5 @@
 #include "MainFrame.hpp"
+#include "slic3r/plugin/host/PluginPages.hpp"
 
 #include <wx/panel.h>
 #include <wx/notebook.h>
@@ -72,6 +73,7 @@
 #include "ConfigWizard.hpp"
 #include "Widgets/WebView.hpp"
 #include "DailyTips.hpp"
+#include "slic3r/plugin/host/PluginHostUi.hpp"
 
 #ifdef _WIN32
 #include <dbt.h>
@@ -237,6 +239,8 @@ static const wxString ctrl = _L("Ctrl+");
 static const wxString ctrl_t = ctrl;
 #endif
 static const wxString shift = _L("Shift+");
+
+MainFrame::~MainFrame() = default;
 
 MainFrame::MainFrame() :
 DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_STYLE, "mainframe")
@@ -1120,6 +1124,7 @@ void MainFrame::shutdown(bool isRecreate)
 #endif // _WIN32
 
     if (m_plater != nullptr) {
+        m_plater->suspend_ai_print_assistant();
         m_plater->get_ui_job_worker().cancel_all();
 
         // Release painter buffers while the view canvas can still make the shared context current.
@@ -1389,6 +1394,9 @@ void MainFrame::init_tabpanel() {
     m_calibration->SetBackgroundColour(*wxWHITE);
     m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
 
+    m_plugin_pages = std::make_unique<PluginPages>();
+    m_plugin_pages->initialize(m_tabpanel);
+
     if (m_plater) {
         // load initial config
         auto full_config = wxGetApp().preset_bundle->full_config();
@@ -1405,6 +1413,11 @@ void MainFrame::init_tabpanel() {
 
 // SoftFever
 void MainFrame::show_device(bool bBBLPrinter) {
+    // Plugin tabs sit in this same notebook. Move them back to the end before the
+    // fixed-index insert below, or Device / Project land on the wrong page.
+    if (m_plugin_pages)
+        m_plugin_pages->rebase_tabs();
+
     auto idx = -1;
     if (bBBLPrinter) {
         if (m_tabpanel->FindPage(m_monitor) != wxNOT_FOUND)
@@ -1475,6 +1488,9 @@ void MainFrame::show_device(bool bBBLPrinter) {
         m_tabpanel->InsertPage(tpMonitor, m_printer_view, _L("Device"), std::string("tab_monitor_active"),
                                std::string("tab_monitor_active"));
     }
+
+    if (m_plugin_pages)
+        m_plugin_pages->rebase_tabs();
 }
 
 bool MainFrame::preview_only_hint()
@@ -2454,6 +2470,8 @@ void MainFrame::on_sys_color_changed()
 
     // update Plater
     wxGetApp().plater()->sys_color_changed();
+    if (m_plater)
+        m_plater->update_ai_print_assistant_theme();
     if(m_monitor)
         m_monitor->on_sys_color_changed();
     if(m_calibration)
@@ -2552,6 +2570,11 @@ static wxMenu* generate_help_menu()
         };
         new DelayedReleaseTimer(dlg); // Timer will delete itself
     });
+
+    if constexpr (Slic3r::host_api_browser_enabled()) {
+        append_menu_item(helpMenu, wxID_ANY, _L("Host API"), _L("Browse orca.host and run registered calls"),
+            [](wxCommandEvent&) { Slic3r::open_host_api_browser(); });
+    }
 
     // About
 #ifndef __APPLE__
@@ -2758,6 +2781,13 @@ void MainFrame::init_menubar_as_editor()
         append_submenu(fileMenu, export_menu, wxID_ANY, _L("Export"), "");
 
         fileMenu->AppendSeparator();
+
+#ifdef __APPLE__
+        // The Apple menu ignores non-standard custom items, so Plugins stays on the File menu.
+        append_menu_item(fileMenu, wxID_ANY, _L("Plugins"), "",
+            [](wxCommandEvent&) { wxGetApp().open_plugins_dialog(); }, "", nullptr,
+            []() { return true; }, this);
+#endif
 
 #ifndef __APPLE__
         append_menu_item(fileMenu, wxID_EXIT, _L("Quit"), wxString::Format(_L("Quit")),
@@ -3034,6 +3064,11 @@ void MainFrame::init_menubar_as_editor()
             },
             this, [this]() { return m_tabpanel->GetSelection() == TabPosition::tp3DEditor || m_tabpanel->GetSelection() == TabPosition::tpPreview; },
             [this]() { return wxGetApp().show_3d_navigator(); }, this);
+        append_menu_check_item(
+            viewMenu, wxID_ANY, _L("Agent Activity"), _L("Show live MCP / AI agent call history panel."),
+            [](wxCommandEvent&) { wxGetApp().toggle_agent_activity_panel(); },
+            this, []() { return true; },
+            []() { return wxGetApp().is_agent_activity_panel_shown(); }, this);
 
         append_menu_item(
             viewMenu, wxID_ANY, _L("Reset Window Layout"), _L("Reset to default window layout"),
@@ -3110,6 +3145,14 @@ void MainFrame::init_menubar_as_editor()
             wxGetApp().open_preferences();
         },
         "", nullptr, []() { return true; }, this);
+
+    auto top_menu = m_topbar->GetTopMenu();
+    top_menu->AppendSeparator();
+    append_menu_item(
+        top_menu, wxID_ANY, _L("Plugins") + "\t", "",
+        [](wxCommandEvent&) { wxGetApp().open_plugins_dialog(); },
+        "", nullptr, []() { return true; }, this);
+    top_menu->AppendSeparator();
 
     m_topbar->AddDropDownSubMenu(helpMenu, _L("Help"));
 
@@ -4249,6 +4292,17 @@ void MainFrame::downloadOpenProject(const std::string& fileUrl, const std::strin
     }
 
     
+}
+
+void MainFrame::toggle_ai_print_assistant()
+{
+    if (m_plater != nullptr)
+        m_plater->toggle_ai_print_assistant();
+}
+
+bool MainFrame::is_ai_print_assistant_shown() const
+{
+    return m_plater != nullptr && m_plater->is_ai_print_assistant_shown();
 }
 
 void MainFrame::technology_changed()

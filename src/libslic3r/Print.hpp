@@ -1,6 +1,8 @@
 #ifndef slic3r_Print_hpp_
 #define slic3r_Print_hpp_
 
+#include "SlicingPipeline.hpp"
+#include <atomic>
 #include "Fill/FillAdaptive.hpp"
 #include "Fill/FillLightning.hpp"
 #include "PrintBase.hpp"
@@ -44,6 +46,7 @@ class TreeSupportData;
 class TreeSupport;
 class PresetCollection;
 class PresetBundle;
+struct LifecycleEventContext;
 struct NozzleFilamentRuleMismatch;
 struct ExtrusionLayers;
 
@@ -853,6 +856,15 @@ public:
     ApplyStatus         apply(const Model &model, DynamicPrintConfig config) override;
 
     void                process(long long *time_cost_with_cache = nullptr, bool use_cache = false) override;
+    const std::string&  slicing_job_id() const { return m_slicing_job_id; }
+    int                 slicing_job_plate_index() const { return m_slicing_job_plate_index; }
+    LifecycleEventContext slicing_lifecycle_context(bool reuse_gcode = false) const;
+    // Typed plugin checkpoints are independent of native cache-state enums.
+    // The bridge dispatches only enabled capabilities selected by the process preset.
+    void                notify_slicing_pipeline_step(PrintObject* object, SlicingPipelineStep step);
+    // Call only on the worker, or after the GUI has stopped its background process.
+    void                invalidate_pipeline_cache();
+    bool                pipeline_reslice_required() const;
     // Exports G-code into a file name based on the path_template, returns the file path of the generated G-code file.
     // If preview_data is not null, the preview_data is filled in for the G-code visualization (not used by the command line Slic3r).
     std::string         export_gcode(const std::string& path_template, GCodeProcessorResult* result, ThumbnailsGeneratorCallback thumbnail_cb = nullptr);
@@ -959,6 +971,10 @@ public:
     //BBS: export gcode from previous gcode file from 3mf
     void set_gcode_file_ready();
     void set_gcode_file_invalidated();
+    // For the background thread that exported the G-code, when a step that then edits the file in place
+    // (post-processing scripts or plugins) failed and may have left it half edited: the next run exports
+    // the G-code again instead of reusing it.
+    void invalidate_gcode_export_from_worker() { this->invalidate_step_from_worker(psGCodeExport); }
     void export_gcode_from_previous_file(const std::string& file, GCodeProcessorResult* result, ThumbnailsGeneratorCallback thumbnail_cb = nullptr);
     //BBS: add modify_count logic
     int get_modified_count() const {return m_modified_count;}
@@ -1035,6 +1051,12 @@ private:
     void                _make_skirt();
     void                _make_wipe_tower();
     void                finalize_first_layer_convex_hull();
+    void                update_slicing_pipeline_plugin_active();
+
+    std::atomic<bool>   m_pipeline_plugin_active { false };
+    // Set before running geometry workers and kept through G-code generation.
+    std::string        m_slicing_job_id;
+    int                m_slicing_job_plate_index = -1;
 
     // Islands of objects and their supports extruded at the 1st layer.
     Polygons            first_layer_islands() const;

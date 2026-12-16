@@ -25,6 +25,7 @@
 #include "MultiMaterialSegmentation.hpp"
 #include "Print.hpp"
 #include "SVG.hpp"
+#include "Utils.hpp"
 //BBS
 #include "ShortestPath.hpp"
 #include "libslic3r/Feature/Interlocking/InterlockingGenerator.hpp"
@@ -926,6 +927,11 @@ void PrintObject::slice()
 
     // BBS
     this->set_done(posSlice);
+    // Only the synchronous callback on this object may change its finalized model layers.
+    const PrintObject *previous_slice_inset_object = Layer::s_slice_inset_object;
+    const ScopeGuard reset_slice_inset_object([previous_slice_inset_object] { Layer::s_slice_inset_object = previous_slice_inset_object; });
+    Layer::s_slice_inset_object = this;
+    m_print->notify_slicing_pipeline_step(this, SlicingPipelineStep::posSlice);
 }
 
 static float mixed_filament_reference_nozzle_mm(const MixedFilament &mixed_row, const ConfigOptionFloats &nozzle_diameters)

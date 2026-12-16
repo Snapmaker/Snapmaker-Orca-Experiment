@@ -18754,3 +18754,597 @@ msgstr "上傳前置處理"
 msgid "The filename cannot contain the following characters: # * ; \\ / : \" < > |"
 msgstr "檔案名稱不得包含以下字元：# * ; \\ / : \" < > |"
 
+# AI Translated
+msgid "Search plugins"
+msgstr "搜尋外掛"
+
+# AI Translated
+msgid "Clear search"
+msgstr "清除搜尋"
+
+# AI Translated
+msgid "Match case"
+msgstr "大小寫須相符"
+
+# AI Translated
+msgid "Match whole word"
+msgstr "全字拼寫須相符"
+
+# AI Translated
+msgid "More plugin install options"
+msgstr "更多外掛安裝選項"
+
+# AI Translated
+msgid "Install plugin"
+msgstr "安裝外掛"
+
+# AI Translated
+msgid "Install local plugin"
+msgstr "安裝本機外掛"
+
+# AI Translated
+msgid "Activate"
+msgstr "啟用"
+
+# AI Translated
+msgid "Sort by name"
+msgstr "依名稱排序"
+
+# AI Translated
+msgid "Sort by version"
+msgstr "依版本排序"
+
+# AI Translated
+msgid "Plugin Version"
+msgstr "外掛版本"
+
+# AI Translated
+msgid "Sort by source"
+msgstr "依來源排序"
+
+# AI Translated
+msgid "Source"
+msgstr "來源"
+
+# AI Translated
+msgid "Sort by status"
+msgstr "依狀態排序"
+
+# AI Translated
+msgid "Drag to resize; double-click to reset"
+msgstr "拖曳以調整大小；按兩下以重設"
+
+# AI Translated
+msgid "Resize the plugin list"
+msgstr "調整外掛清單大小"
+
+# AI Translated
+msgid "Plugin details"
+msgstr "外掛詳細資訊"
+
+# AI Translated
+msgid "Plugin Info"
+msgstr "外掛資訊"
+
+# AI Translated
+msgid "Description"
+msgstr "描述"
+
+# AI Translated
+msgid "Config"
+msgstr "設定"
+
+# AI Translated
+msgid "Changelog"
+msgstr "變更記錄"
+
+# AI Translated
+msgid "Diagnostics"
+msgstr "診斷"
+
+# AI Translated
+msgid "Types"
+msgstr "類型"
+
+# AI Translated
+msgid "Installed Version"
+msgstr "已安裝版本"
+
+# AI Translated
+msgid "Update available"
+msgstr "有可用的更新"
+
+# AI Translated
+msgid "Update to the latest version"
+msgstr "更新至最新版本"
+
+# AI Translated
+msgid "No description available"
+msgstr "沒有可用的描述"
+
+# AI Translated
+msgid "Select a plugin to configure its capabilities"
+msgstr "選擇一個外掛以設定其功能"
+
+# AI Translated
+msgid "Configurable capabilities"
+msgstr "可設定的功能"
+
+# AI Translated
+msgid "Capability configuration (JSON)"
+msgstr "功能設定（JSON）"
+
+# AI Translated
+msgid "Plugin configuration"
+msgstr "外掛設定"
+
+# AI Translated
+msgid "Discard the settings saved for this capability and restore the plugin's defaults"
+msgstr "捨棄為此功能儲存的設定，並還原外掛的預設值"
+
+# AI Translated
+msgid "Restore defaults"
+msgstr "還原預設值"
+
+# AI Translated
+msgid "Plugin changelog"
+msgstr "外掛變更記錄"
+
+# AI Translated
+msgid "Date"
+msgstr "日期"
+
+# AI Translated
+msgid "Changes"
+msgstr "變更內容"
+
+# AI Translated
+msgid "No changelog available"
+msgstr "沒有可用的變更記錄"
+
+# AI Translated
+msgid "No issues detected"
+msgstr "未偵測到問題"
+
+# AI Translated
+msgid "No plugins found"
+msgstr "找不到外掛"
+
+# AI Translated
+#, c-format, boost-format
+msgid "No plugins match \"%s\""
+msgstr "沒有符合「%s」的外掛"
+
+# AI Translated
+msgid "Mine"
+msgstr "我的"
+
+# AI Translated
+msgid "Orphaned"
+msgstr "孤立"
+
+# AI Translated
+msgid "Some plugin capabilities are enabled"
+msgstr "已啟用部分外掛功能"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Collapse %s capabilities"
+msgstr "摺疊 %s 的功能"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Expand %s capabilities"
+msgstr "展開 %s 的功能"
+
+# AI Translated
+msgid "Collapse capabilities"
+msgstr "摺疊功能"
+
+# AI Translated
+msgid "Expand capabilities"
+msgstr "展開功能"
+
+# AI Translated
+msgid "Open this plugin in your browser"
+msgstr "在瀏覽器中開啟此外掛"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Capabilities: %s"
+msgstr "功能：%s"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Run \"%s\""
+msgstr "執行「%s」"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Enable %s"
+msgstr "啟用 %s"
+
+# AI Translated
+msgid "Unauthorized for updates"
+msgstr "未獲更新授權"
+
+msgid "Not installed"
+msgstr "未安裝"
+
+# AI Translated
+msgid "Loading the plugin…"
+msgstr "正在載入外掛…"
+
+# AI Translated
+msgid "This plugin exposes no capabilities"
+msgstr "此外掛未提供任何功能"
+
+# AI Translated
+msgid "Activate this plugin to configure its capabilities"
+msgstr "啟用此外掛以設定其功能"
+
+# AI Translated
+msgid "Invalid JSON"
+msgstr "無效的 JSON"
+
+# AI Translated
+msgid "View on OrcaCloud <a>here</a>"
+msgstr "<a>點此</a>在 OrcaCloud 上檢視"
+
+# AI Translated
+msgid "Activated"
+msgstr "已啟用"
+
+# AI Translated
+msgid "Runtime error"
+msgstr "執行階段錯誤"
+
+# AI Translated
+msgid "Inactive"
+msgstr "未啟用"
+
+# AI Translated
+msgid "This plugin is active and ready to be used."
+msgstr "此外掛已啟用，可以使用。"
+
+# AI Translated
+msgid "This plugin is still loading."
+msgstr "此外掛仍在載入中。"
+
+# AI Translated
+msgid "This plugin is blocked until its error is fixed."
+msgstr "此外掛已被封鎖，需修正其錯誤後才能使用。"
+
+# AI Translated
+msgid "This plugin is loaded but a capability reported an error."
+msgstr "此外掛已載入，但有功能回報了錯誤。"
+
+# AI Translated
+msgid "This plugin is inactive. Activate it to install or load it."
+msgstr "此外掛未啟用。啟用後即可安裝或載入。"
+
+# AI Translated
+msgid "Select a plugin to view its status and details."
+msgstr "選擇一個外掛以檢視其狀態與詳細資訊。"
+
+# AI Translated
+msgid "Orphaned: This plugin is no longer subscribed or available in OrcaCloud. The local copy remains installed and can still be used."
+msgstr "孤立：此外掛已不再訂閱，或已無法在 OrcaCloud 中取得。本機副本仍保持安裝，可繼續使用。"
+
+# AI Translated
+msgid "A newer plugin version is available."
+msgstr "有較新的外掛版本可用。"
+
+# AI Translated
+msgid "Cloud updates are unavailable because this plugin is unauthorized for updates."
+msgstr "此外掛未獲更新授權，因此無法取得雲端更新。"
+
+# AI Translated
+msgctxt "Plugin"
+msgid "Status"
+msgstr "狀態"
+
+# AI Translated
+msgctxt "Plugin"
+msgid "Subscribed"
+msgstr "已訂閱"
+
+# AI Translated
+msgctxt "Plugin"
+msgid "Local"
+msgstr "本機"
+
+# AI Translated
+msgctxt "Plugin"
+msgid "Capabilities"
+msgstr "功能"
+
+# AI Translated
+msgid "Plugins"
+msgstr "外掛"
+
+# AI Translated
+msgid "Load and unload plugins"
+msgstr "載入和卸載外掛"
+
+# AI Translated
+msgid "Printer connection"
+msgstr "列印裝置連線"
+
+# AI Translated
+msgid "Pages"
+msgstr "頁面"
+
+# AI Translated
+msgid "Analysis"
+msgstr "分析"
+
+# AI Translated
+msgid "Importer"
+msgstr "匯入器"
+
+# AI Translated
+msgid "Exporter"
+msgstr "匯出器"
+
+# AI Translated
+msgid "Visualization"
+msgstr "視覺化"
+
+# AI Translated
+msgid "Script"
+msgstr "指令碼"
+
+# AI Translated
+msgid "Slicing Pipeline"
+msgstr "切片管線"
+
+# AI Translated
+msgid "Resource Texture"
+msgstr "資源紋理"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting permission for the Python audit event \"%s\".\n"
+"\n"
+"This operation does not expose a target the audit hook can display."
+msgstr ""
+"外掛「%s」正在請求 Python 稽核事件「%s」的權限。\n"
+"\n"
+"此操作未提供稽核掛鉤可顯示的目標。"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting to read the following file:\n"
+"%s"
+msgid_plural ""
+"Plugin \"%s\" is requesting to read the following files:\n"
+"%s"
+msgstr[0] ""
+"外掛「%s」正在請求讀取下列檔案：\n"
+"%s"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting to read/write the following file:\n"
+"%s"
+msgid_plural ""
+"Plugin \"%s\" is requesting to read/write the following files:\n"
+"%s"
+msgstr[0] ""
+"外掛「%s」正在請求讀寫下列檔案：\n"
+"%s"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting to create the following file:\n"
+"%s"
+msgid_plural ""
+"Plugin \"%s\" is requesting to create the following files:\n"
+"%s"
+msgstr[0] ""
+"外掛「%s」正在請求建立下列檔案：\n"
+"%s"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting to delete the following file:\n"
+"%s"
+msgid_plural ""
+"Plugin \"%s\" is requesting to delete the following files:\n"
+"%s"
+msgstr[0] ""
+"外掛「%s」正在請求刪除下列檔案：\n"
+"%s"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting network access to:\n"
+"%s\n"
+"\n"
+"Approval covers HTTP or HTTPS access and raw network connections to the "
+"listed hosts. It does not restrict ports. A URL with a path, query or port "
+"is covered only for that exact URL."
+msgstr ""
+"外掛「%s」正在請求存取下列網路位址：\n"
+"%s\n"
+"\n"
+"核准後，外掛可透過 HTTP 或 HTTPS 存取所列主機，也可與其建立原始網路連線。核准不限制連接埠。含有路徑、查詢參數或連接埠的 URL 僅適用於該 URL 本身。"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting network access to:\n"
+"%s\n"
+"\n"
+"Approval covers raw network connections to the listed hosts. It does not "
+"restrict ports."
+msgstr ""
+"外掛「%s」正在請求存取下列網路位址：\n"
+"%s\n"
+"\n"
+"核准後，外掛可與所列主機建立原始網路連線。核准不限制連接埠。"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting to run the following command:\n"
+"%s"
+msgid_plural ""
+"Plugin \"%s\" is requesting to run the following commands:\n"
+"%s"
+msgstr[0] ""
+"外掛「%s」正在請求執行下列命令：\n"
+"%s"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Plugin \"%s\" is requesting permission to create a thread."
+msgstr "外掛「%s」正在請求建立執行緒的權限。"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting to replace the running application with:\n"
+"%s"
+msgstr ""
+"外掛「%s」正在請求以下列內容取代執行中的應用程式：\n"
+"%s"
+
+# AI Translated
+#, c-format, boost-format
+msgid ""
+"Plugin \"%s\" is requesting permission for the Python audit event \"%s\"."
+msgstr "外掛「%s」正在請求 Python 稽核事件「%s」的權限。"
+
+# AI Translated
+msgid "Plugin permission request"
+msgstr "外掛權限請求"
+
+# AI Translated
+msgid "Plugin permissions"
+msgstr "外掛權限"
+
+# AI Translated
+msgid "Plugin permission request denied"
+msgstr "外掛權限請求被拒絕"
+
+# AI Translated
+msgid "Slicing Pipeline Plugin"
+msgstr "切片流水線外掛"
+
+# AI Translated
+msgid "Capability names invoked after each slicing step. The resolved references are stored in plugins."
+msgstr "每個切片步驟之後呼叫的能力名稱。解析後的引用保存在 plugins 中。"
+
+# AI Translated
+msgid "Add plugin"
+msgstr "新增外掛"
+
+# AI Translated
+msgid "Remove plugin"
+msgstr "移除外掛"
+
+# AI Translated
+msgid "No plugin selected"
+msgstr "未選擇外掛"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Select %s Plugin"
+msgstr "選擇 %s 外掛"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Choose a %s plugin from the list below."
+msgstr "從下面的清單中選擇一個 %s 外掛。"
+
+# AI Translated
+msgid "No plugins found for this type."
+msgstr "找不到此類型的外掛。"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Plugin file: %s"
+msgstr "外掛檔案：%s"
+
+# AI Translated
+msgid "This setting has no plugin type."
+msgstr "這項設定沒有外掛類型。"
+
+# AI Translated
+msgid "Select Plugin"
+msgstr "選擇外掛"
+
+# AI Translated
+msgid "Plugin Configuration"
+msgstr "外掛配置"
+
+# AI Translated
+msgid "Configuration for the plugin capabilities this preset uses, overriding the global Capabilities configuration. Stored as a raw JSON array and edited through the dialog behind the button, never typed in directly."
+msgstr "此預設使用的外掛功能配置，會覆蓋全域功能配置。以原始 JSON 陣列儲存，透過按鈕開啟的對話框編輯，請勿直接輸入。"
+
+# AI Translated
+msgid "Configure"
+msgstr "設定"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Configure (%d)"
+msgstr "設定 (%d)"
+
+# AI Translated
+msgid "Process plugins"
+msgstr "工藝外掛"
+
+# AI Translated
+msgid "Filament plugins"
+msgstr "耗材外掛"
+
+# AI Translated
+msgid "Printer plugins"
+msgstr "印表機外掛"
+
+# AI Translated
+msgid "This preset does not use any plugin capabilities"
+msgstr "此預設未使用任何外掛功能"
+
+# AI Translated
+msgid "Capabilities used by this preset"
+msgstr "此預設使用的功能"
+
+# AI Translated
+msgid "Discard this preset's override and use the global configuration again"
+msgstr "捨棄此預設的覆寫，改回使用全域配置"
+
+# AI Translated
+msgid "The configuration is not valid JSON. Your changes were not saved."
+msgstr "配置不是有效的 JSON。變更未儲存。"
+
+# AI Translated
+#, c-format, boost-format
+msgid "Restore the default configuration for \"%s\"?\n\nThis discards the preset's override and uses the global configuration."
+msgstr "要恢復「%s」的預設配置嗎？\n\n這會捨棄此預設的覆寫，改用全域配置。"
+
+# AI Translated
+msgid "Configuration updated. Save the preset to persist it."
+msgstr "配置已更新。儲存預設後才會保留。"
+
+# AI Translated
+msgid "Using global configuration. Save the preset to persist it."
+msgstr "正在使用全域配置。儲存預設後才會保留。"
+
+# AI Translated
+msgid "This capability is no longer available."
+msgstr "此功能已不可用。"
+
+# AI Translated
+#, boost-format
+msgid "The plugin's configuration UI failed to load (%1%). Showing the default editor."
+msgstr "外掛的配置介面載入失敗（%1%）。改顯示預設編輯器。"

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1804,6 +1805,10 @@ public:
         legend,
         // Vector value, but edited as a single string.
         one_string,
+        // List of capability names, edited by the plugin picker.
+        plugin_picker,
+        // Raw JSON capability overrides, edited by the plugin configuration dialog.
+        plugin_config,
     };
 
 	// Identifier of this option. It is stored here so that it is accessible through the by_serialization_key_ordinal map.
@@ -1909,6 +1914,10 @@ public:
     // "serialized" - vector valued option is entered in a single edit field. Values are separated by a semicolon.
     // "show_value" - even if enum_values / enum_labels are set, still display the value, not the enum label.
     std::string                         gui_flags;
+    // Capability type stored by this option, for example "slicing-pipeline".
+    // Empty for ordinary options. is_plugin_backed() is true when this is set.
+    std::string                         plugin_type;
+    bool is_plugin_backed() const { return !plugin_type.empty(); }
     // Label of the GUI input field.
     // In case the GUI input fields are grouped in some views, the label defines a short label of a grouped value,
     // while full_label contains a label of a stand-alone field.
@@ -2225,6 +2234,12 @@ public:
     //BBS: add json support
     void save_to_json(const std::string &file, const std::string &name, const std::string &from, const std::string &version, const std::string is_custom = "") const;
 
+    // Rebuild the in-memory "plugins" list from plugin-backed options.
+    // No-op when no resolver is registered.
+    void update_plugin_manifest();
+    // (capability name, capability type) -> "name;uuid;capability". Empty means unresolved.
+    static void set_resolve_capability_fn(std::function<std::string(std::string, std::string)> fn) { resolve_capability_fn = std::move(fn); }
+
 	// Set all the nullable values to nils.
     void null_nullables();
 
@@ -2233,7 +2248,20 @@ public:
 private:
     // Set a configuration value from a string.
     bool set_deserialize_raw(const t_config_option_key& opt_key_src, const std::string& value, ConfigSubstitutionContext& substitutions, bool append);
+    void save_plugin_collection(const std::string& opt_key, const ConfigOption* opt, std::vector<std::string>& plugin_refs) const;
+    std::vector<std::string> collect_plugin_manifest() const;
+
+    static std::function<std::string(std::string, std::string)> resolve_capability_fn;
 };
+
+struct PluginCapabilityRef
+{
+    std::string name;
+    std::string capability_name;
+    std::string uuid;
+};
+
+std::optional<PluginCapabilityRef> parse_capability_ref(const std::string& value);
 
 // Configuration store with dynamic number of configuration values.
 // In Slic3r, the dynamic config is mostly used at the user interface layer.

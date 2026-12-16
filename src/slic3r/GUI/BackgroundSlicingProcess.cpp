@@ -54,18 +54,18 @@ bool SlicingProcessCompletedEvent::critical_error() const
 
 bool SlicingProcessCompletedEvent::invalidate_plater() const
 {
-	if (critical_error())
-	{
-		try {
-			this->rethrow_exception();
-		}
-		catch (const Slic3r::ExportError&) {
-			// Exception thrown by copying file does not ivalidate plater
-			return false;
-		}
-		catch (...) {
-		}
+	return error() && critical_error() && !export_failed();
+}
+
+bool SlicingProcessCompletedEvent::export_failed() const
+{
+	if (!error())
+		return false;
+	try {
+		this->rethrow_exception();
+	} catch (const Slic3r::ExportError&) {
 		return true;
+	} catch (...) {
 	}
 	return false;
 }
@@ -192,12 +192,12 @@ std::string BackgroundSlicingProcess::output_filepath_for_project(const boost::f
 
 // This function may one day be merged into the Print, but historically the print was separated
 // from the G-code generator.
-void BackgroundSlicingProcess::process_fff()
+void BackgroundSlicingProcess::process_fff(bool reuse_gcode)
 {
     assert(m_print == m_fff_print);
     m_fff_print->is_BBL_printer() = wxGetApp().preset_bundle->is_bbl_vendor();
 	//BBS: add the logic to process from an existed gcode file
-	if (m_print->finished()) {
+	if (reuse_gcode) {
 		BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(" %1%: skip slicing, to process previous gcode file")%__LINE__;
 		m_fff_print->set_status(80, _utf8(L("Processing G-code from Previous file...")));
 		wxCommandEvent evt(m_event_slicing_completed_id);
@@ -238,8 +238,23 @@ void BackgroundSlicingProcess::process_fff()
 		//BBS: add plate index into render params
 		m_temp_output_path = this->get_current_plate()->get_tmp_gcode_path();
 		m_fff_print->export_gcode(m_temp_output_path, m_gcode_result, [this](const ThumbnailsParams& params) { return this->render_thumbnails(params); });
-		if(m_fff_print->is_BBL_printer())
-			run_post_process_scripts(m_temp_output_path, false, "File", m_temp_output_path, m_fff_print->full_print_config());
+		if (m_fff_print->is_BBL_printer()) {
+			try {
+				run_post_process_scripts(m_temp_output_path, false, "File", m_temp_output_path, m_fff_print->full_print_config(), true, false);
+			} catch (...) {
+				// A failed script may have left the G-code half edited, so the next run exports it again instead of reusing it.
+				m_fff_print->invalidate_gcode_export_from_worker();
+				throw;
+			}
+		}
+		{
+			// The plugin observes an independent copy, never the mapped native preview.
+			std::string preview_path = m_temp_output_path;
+			std::string output_name = m_temp_output_path;
+			if (run_post_process_scripts(preview_path, true, "Preview", output_name, m_fff_print->full_print_config(),
+                                         false, true, m_fff_print))
+				boost::filesystem::remove(preview_path);
+		}
 
 		BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": export gcode finished");
 	}
@@ -329,12 +344,30 @@ void BackgroundSlicingProcess::thread_proc()
 		//BBS: internal cancel
 		m_internal_cancelled = false;
 		lck.unlock();
+		const bool is_fff = m_print == m_fff_print;
+		const bool reuse_gcode = is_fff && m_fff_print->finished();
+		const bool export_existing = reuse_gcode && (!m_export_path.empty() || !m_upload_job.empty());
+		const std::string prior_job_id = is_fff ? m_fff_print->slicing_job_id() : std::string{};
 		std::exception_ptr exception;
 #ifdef _WIN32
-		this->call_process_seh_throw(exception);
+		this->call_process_seh_throw(exception, reuse_gcode);
 #else
-		this->call_process(exception);
+		this->call_process(exception, reuse_gcode);
 #endif
+		// Keep the worker's identity in the queued event. The GUI can switch plates before receiving it.
+		LifecycleEventContext lifecycle;
+		if (is_fff) {
+			lifecycle = m_fff_print->slicing_lifecycle_context(reuse_gcode);
+			// An error while preparing the selected plugins can precede SliceStarted.
+			if (lifecycle.job_id == prior_job_id) {
+				lifecycle.job_id.clear();
+				lifecycle.index = m_fff_print->get_plate_index();
+			}
+			if (export_existing)
+				lifecycle.source = "Export";
+		} else {
+			lifecycle.source = "SLA";
+		}
 		m_print->finalize();
 		lck.lock();
 		m_state = m_print->canceled() ? STATE_CANCELED : STATE_FINISHED;
@@ -344,7 +377,8 @@ void BackgroundSlicingProcess::thread_proc()
 			// Don't post the canceled event, if canceled from Print::apply().
 			SlicingProcessCompletedEvent evt(m_event_finished_id, 0,
 				(m_state == STATE_CANCELED) ? SlicingProcessCompletedEvent::Cancelled :
-				exception ? SlicingProcessCompletedEvent::Error : SlicingProcessCompletedEvent::Finished, exception);
+				exception ? SlicingProcessCompletedEvent::Error : SlicingProcessCompletedEvent::Finished,
+				exception, std::move(lifecycle));
 			BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": send SlicingProcessCompletedEvent to main, status %1%")%evt.status();
 			wxQueueEvent(GUI::wxGetApp().mainframe->m_plater, evt.Clone());
 		}
@@ -407,19 +441,19 @@ static void rethrow_seh_exception(unsigned long win32_seh_catched)
 }
 
 // Wrapper for Win32 structured exceptions. Win32 structured exception blocks and C++ exception blocks cannot be mixed in the same function.
-unsigned long BackgroundSlicingProcess::call_process_seh(std::exception_ptr &ex) throw()
+unsigned long BackgroundSlicingProcess::call_process_seh(std::exception_ptr &ex, bool reuse_gcode) throw()
 {
 	unsigned long win32_seh_catched = 0;
 	__try {
-		this->call_process(ex);
+		this->call_process(ex, reuse_gcode);
 	} __except (is_win32_seh_harware_exception(GetExceptionCode())) {
 		win32_seh_catched = GetExceptionCode();
 	}
 	return win32_seh_catched;
 }
-void BackgroundSlicingProcess::call_process_seh_throw(std::exception_ptr &ex) throw()
+void BackgroundSlicingProcess::call_process_seh_throw(std::exception_ptr &ex, bool reuse_gcode) throw()
 {
-	unsigned long win32_seh_catched = this->call_process_seh(ex);
+	unsigned long win32_seh_catched = this->call_process_seh(ex, reuse_gcode);
 	if (win32_seh_catched) {
 		// Rethrow SEH exception as Slicer::HardCrash.
 		try {
@@ -431,12 +465,12 @@ void BackgroundSlicingProcess::call_process_seh_throw(std::exception_ptr &ex) th
 }
 #endif // _WIN32
 
-void BackgroundSlicingProcess::call_process(std::exception_ptr &ex) throw()
+void BackgroundSlicingProcess::call_process(std::exception_ptr &ex, bool reuse_gcode) throw()
 {
 	try {
 		assert(m_print != nullptr);
 		switch (m_print->technology()) {
-		case ptFFF: this->process_fff(); break;
+		case ptFFF: this->process_fff(reuse_gcode); break;
 		case ptSLA: this->process_sla(); break;
 		default: m_print->process(); break;
 		}
@@ -855,6 +889,14 @@ void BackgroundSlicingProcess::export_gcode()
 	// Perform the final post-processing of the export path by applying the print statistics over the file name.
 	std::string export_path = m_fff_print->print_statistics().finalize_output_path(m_export_path);
 	std::string output_path = m_temp_output_path;
+	const bool plugin_copy = run_post_process_scripts(output_path, true, "File", export_path,
+	                                                m_fff_print->full_print_config(), false);
+	ScopeGuard remove_plugin_copy([&] {
+		if (plugin_copy) {
+			boost::system::error_code error;
+			boost::filesystem::remove(output_path, error);
+		}
+	});
 
 	//FIXME localize the messages
 	std::string error_message;
@@ -916,18 +958,18 @@ void BackgroundSlicingProcess::prepare_upload()
 		    m_print->set_status(95, _utf8(L("Running post-processing scripts")));
 		    std::string error_message;
 		    if (copy_file(m_temp_output_path, source_path.string(), error_message) != SUCCESS)
-		    	throw Slic3r::RuntimeError(_utf8(L("Copying of the temporary G-code to the output G-code failed")));
+		    	throw Slic3r::ExportError(_utf8(L("Copying of the temporary G-code to the output G-code failed")));
             m_upload_job.upload_data.upload_path = m_fff_print->print_statistics().finalize_output_path(m_upload_job.upload_data.upload_path.string());
 		    // Orca: skip post-processing scripts for BBL printers as we have run them already in finalize_gcode()
 		    // todo: do we need to copy the file?
 		
             // Make a copy of the source path, as run_post_process_scripts() is allowed to change it when making a copy of the source file
             // (not here, but when the final target is a file). 
-            if (!m_fff_print->is_BBL_printer()) {
+            {
                 std::string source_path_str = source_path.string();
                 std::string output_name_str = m_upload_job.upload_data.upload_path.string();
                 if (run_post_process_scripts(source_path_str, false, m_upload_job.printhost->get_name(), output_name_str,
-                                             m_fff_print->full_print_config()))
+										 m_fff_print->full_print_config(), !m_fff_print->is_BBL_printer()))
 			    m_upload_job.upload_data.upload_path = output_name_str;
 			}
 		}

@@ -263,6 +263,12 @@ void AppConfig::set_defaults()
     if (get("keep_painting").empty())
         set_bool("keep_painting", false);
 
+    if (get("mcp_enabled").empty())
+        set_bool("mcp_enabled", false);
+
+    if (get("mcp_port").empty() || get("mcp_port") == "13629")
+        set("mcp_port", "13639");
+
     if (get("enable_ssl_for_mqtt").empty())
         set_bool("enable_ssl_for_mqtt", true);
 

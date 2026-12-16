@@ -12,8 +12,9 @@
 #include <wx/taskbar.h>
 #endif // __APPLE__
 
-#include <string>
 #include <map>
+#include <memory>
+#include <string>
 
 #include "GUI_Utils.hpp"
 #include "Event.hpp"
@@ -42,6 +43,8 @@ class wxBookCtrlBase;
 class wxProgressDialog;
 
 namespace Slic3r {
+
+class PluginPages;
 
 namespace GUI
 {
@@ -205,7 +208,7 @@ protected:
 
 public:
     MainFrame();
-    ~MainFrame() = default;
+    ~MainFrame() override;
 
 
     //BBS GUI refactor
@@ -363,6 +366,8 @@ public:
     void        reload_gateway_pages();
     bool        is_printer_view() const;
     void        refresh_plugin_tips();
+    void        toggle_ai_print_assistant();
+    bool        is_ai_print_assistant_shown() const;
     void        RunScript(wxString js);
 
     void        downloadOpenProject(const std::string& fileUrl, 
@@ -399,6 +404,7 @@ public:
     // BBS
     //wxBookCtrlBase*       m_tabpanel { nullptr };
     Notebook*             m_tabpanel{ nullptr };
+    std::unique_ptr<Slic3r::PluginPages> m_plugin_pages;
     wxBoxSizer*           m_side_tools{ nullptr };
     ParamsPanel*          m_param_panel{ nullptr };
     ParamsDialog*         m_param_dialog{ nullptr };

@@ -106,6 +106,7 @@ public:
     wxWindow *     stb;
     const wxString  icon;
     const wxString  title;
+    bool            m_labels_hidden{false};
     size_t			label_width = 20 ;// {200};
     wxSizer*		sizer {nullptr};
 	OG_CustomCtrl*  custom_ctrl{ nullptr };
@@ -184,7 +185,7 @@ public:
 
     void            clear_fields_except_of(const std::vector<std::string> left_fields);
 
-    void            hide_labels() { label_width = 0; }
+    void            hide_labels() { label_width = 0; m_labels_hidden = true; }
 
     // Config backing this group (null for non-config groups), used when fields are (re)built.
     virtual const DynamicPrintConfig* get_config() const { return nullptr; }
@@ -233,6 +234,7 @@ protected:
     /// Precondition: opt resolves to a known ConfigOption
     /// Postcondition: fields contains a wx gui object.
 	const t_field&		build_field(const t_config_option_key& id, const ConfigOptionDef& opt);
+	std::string			pick_plugin(const ConfigOptionDef& opt);
 	const t_field&		build_field(const t_config_option_key& id);
 	const t_field&		build_field(const Option& opt);
 
@@ -305,6 +307,9 @@ public:
 	boost::any	get_config_value(const DynamicPrintConfig& config, const std::string& opt_key, int opt_index = -1);
 	// BBS: restore all pages in preset
 	boost::any	get_config_value2(const DynamicPrintConfig& config, const std::string& opt_key, int opt_index = -1);
+	// Dispatch one option whose value is already in m_config through on_change_OG.
+	// Returns false when this group does not own that option.
+	bool		commit_config_value(const t_config_option_key& opt_key, int opt_index = -1);
 	Field*		get_fieldc(const t_config_option_key& opt_key, int opt_index);
 	std::pair<OG_CustomCtrl*, bool*>	get_custom_ctrl_with_blinking_ptr(const t_config_option_key& opt_key, int opt_index/* = -1*/);
 

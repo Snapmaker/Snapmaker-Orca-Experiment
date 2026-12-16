@@ -84,6 +84,7 @@ endif()
 if (SLIC3R_BUILD_PERF_TEST)
     add_subdirectory(slicer_perf_test)
 endif ()
+add_subdirectory(libslic3r_automation)
 
 if (SLIC3R_GUI)
     # imgui, imguizmo, and hidapi are now included from deps_src
@@ -513,6 +514,18 @@ if (MINGW)
     set_target_properties(Snapmaker_Orca PROPERTIES PREFIX "")
 endif (MINGW)
 
+# libpython is stamped @rpath / SONAME by deps/python3. The executable has to
+# find the copy staged next to it. Xcode does not honor BUILD_RPATH.
+if (SLIC3R_GUI)
+    if (APPLE)
+        target_link_options(Snapmaker_Orca PRIVATE "LINKER:-rpath,@executable_path/python/lib")
+    elseif (UNIX AND NOT WIN32)
+        set_target_properties(Snapmaker_Orca PROPERTIES
+            BUILD_RPATH "$ORIGIN/python/lib"
+            INSTALL_RPATH "$ORIGIN/../libpython/lib")
+    endif ()
+endif ()
+
 if (NOT WIN32 AND NOT APPLE)
     # Binary name on unix like systems (Linux, Unix)
     set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "snapmaker-orca")
@@ -540,6 +553,8 @@ else ()
     # Boost on Raspberry-Pi does not link to pthreads explicitely.
     target_link_libraries(Snapmaker_Orca ${CMAKE_DL_LIBS} -lstdc++ Threads::Threads pangoft2-1.0)
 endif ()
+
+target_link_libraries(Snapmaker_Orca libslic3r_automation)
 
 # Add the Slic3r GUI library, libcurl, OpenGL and GLU libraries.
 if (SLIC3R_GUI)
@@ -637,6 +652,21 @@ if (WIN32)
             )
         endforeach ()
 
+        # The loader resolves python312.dll beside the executable. The interpreter
+        # then looks for the standard library in <exe>/python.
+        if (SLIC3R_GUI)
+            add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_PREFIX_PATH}/libpython/python312.dll"
+                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140.dll"
+                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140_1.dll"
+                    "$<TARGET_FILE_DIR:Snapmaker_Orca>"
+                COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_PREFIX_PATH}/libpython" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+                COMMENT "Copying Python runtime next to the executable"
+                VERBATIM)
+        endif ()
+
         # For multi-config generators (Visual Studio), copy DLLs for all configurations
         foreach (CONF ${CMAKE_CONFIGURATION_TYPES})
             if ("${CONF}" STREQUAL "Debug")
@@ -658,6 +688,18 @@ if (WIN32)
             COMMENT "Symlinking the resources directory into the build tree"
             VERBATIM
         )
+        if (SLIC3R_GUI)
+            add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_PREFIX_PATH}/libpython/python312.dll"
+                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140.dll"
+                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140_1.dll"
+                    "$<TARGET_FILE_DIR:Snapmaker_Orca>"
+                COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_PREFIX_PATH}/libpython" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+                COMMENT "Copying Python runtime next to the executable"
+                VERBATIM)
+        endif ()
         # Copy DLLs for single-config generators
         if ("${CMAKE_BUILD_TYPE}" STREQUAL "Debug")
             Snapmaker_Orca_copy_dlls(COPY_DLLS "Debug" "d" output_dlls_Debug)
@@ -762,6 +804,24 @@ else ()
     endif()
 endif ()
 
+# macOS and Linux dev builds never run install(), so stage the deps libpython
+# beside the binary. Windows copies it in the block above.
+if(SLIC3R_GUI AND NOT WIN32)
+    add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_PREFIX_PATH}/libpython" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+        COMMENT "Copying Python runtime next to the executable"
+        VERBATIM)
+endif()
+if(SLIC3R_GUI AND NOT WIN32 AND ORCA_BUNDLED_UV_EXECUTABLE AND EXISTS "${ORCA_BUNDLED_UV_EXECUTABLE}")
+    add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORCA_BUNDLED_UV_EXECUTABLE}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv/${ORCA_BUNDLED_UV_FILENAME}"
+        COMMAND chmod +x "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv/${ORCA_BUNDLED_UV_FILENAME}"
+        COMMENT "Copying bundled uv next to the executable"
+        VERBATIM)
+endif()
+
 # Slic3r binary install target. Default build type is release in case no CMAKE_BUILD_TYPE is provided.
 if( ("${CMAKE_BUILD_TYPE}" STREQUAL "Release") OR ("${CMAKE_BUILD_TYPE}" STREQUAL "") )
     set (build_type "Release")
@@ -784,6 +844,14 @@ if (WIN32)
     if(TARGET 3mf_engine)
         install(FILES $<TARGET_FILE:3mf_engine> DESTINATION ".")
     endif()
+    if(SLIC3R_GUI)
+        install(FILES
+            "${CMAKE_PREFIX_PATH}/libpython/python312.dll"
+            "${CMAKE_PREFIX_PATH}/libpython/vcruntime140.dll"
+            "${CMAKE_PREFIX_PATH}/libpython/vcruntime140_1.dll"
+            DESTINATION ".")
+        install(DIRECTORY "${CMAKE_PREFIX_PATH}/libpython/" DESTINATION "python")
+    endif()
     # MESA llvmpipe software-OpenGL fallback: the snapmaker-orca.exe shim loads
     # <install>/mesa/opengl32.dll before Snapmaker_Orca.dll whenever the system
     # OpenGL driver is unusable (< 2.0, e.g. disabled GPU -> GDI generic 1.1),
@@ -792,6 +860,10 @@ if (WIN32)
         install(FILES "${CMAKE_SOURCE_DIR}/deps/mesa/x64/opengl32.dll" DESTINATION "mesa")
     else ()
         message(WARNING "deps/mesa/x64/opengl32.dll not found: the MESA software OpenGL fallback will NOT be packaged (see deps/mesa/README.md).")
+    endif ()
+    if (MSVC AND SNAPMAKER_BUNDLE_OPENSCAD)
+        include(BundleOpenSCAD)
+        bundle_openscad(Snapmaker_Orca_app_gui)
     endif ()
 else ()
     install(TARGETS Snapmaker_Orca RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" BUNDLE DESTINATION ${CMAKE_INSTALL_BINDIR})

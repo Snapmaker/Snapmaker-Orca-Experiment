@@ -23,6 +23,14 @@
 #endif
 #include "slic3r/Config/Version.hpp"
 #include "libslic3r/MixedFilament.hpp"
+#include "slic3r/plugin/PluginManager.hpp"
+#include "slic3r/plugin/PythonInterpreter.hpp"
+#include "slic3r/plugin/host/PluginHostUi.hpp"
+#include "slic3r/GUI/AgentActivityPanel.hpp"
+#include "slic3r/GUI/Mcp/AutomationRuntime.hpp"
+#include "slic3r/GUI/Mcp/McpEndpoint.hpp"
+#include "libslic3r_automation/McpOptions.hpp"
+#include <future>
 
 // Localization headers: include libslic3r version first so everything in this file
 // uses the slic3r/GUI version (the macros will take precedence over the functions).
@@ -113,6 +121,7 @@
 #include "../Utils/UndoRedo.hpp"
 #include "slic3r/Config/Snapshot.hpp"
 #include "Preferences.hpp"
+#include "PluginsDialog.hpp"
 #include "Tab.hpp"
 #include "SysInfoDialog.hpp"
 #include "UpdateDialogs.hpp"
@@ -1276,6 +1285,28 @@ void GUI_App::post_init()
            }
         }
     }
+    try {
+        PluginManager& plugin_mgr = PluginManager::instance();
+        if (plugin_mgr.initialize()) {
+            plugin_mgr.subscribe_on_unload_callback(close_host_ui_for_plugin);
+            plugin_mgr.subscribe_on_capability_unload_callback([](const PluginCapabilityId& id) {
+                set_host_ui_visible_for_capability(id.plugin_key, id.name, false);
+            });
+            plugin_mgr.subscribe_on_capability_load_callback([](const PluginCapabilityId& id) {
+                set_host_ui_visible_for_capability(id.plugin_key, id.name, true);
+            });
+            plugin_mgr.discover_plugins(false, true);
+            for (const std::string& plugin_key : plugin_mgr.get_enabled_plugin_keys()) {
+                if (!plugin_mgr.is_plugin_loaded(plugin_key))
+                    plugin_mgr.load_plugin(plugin_key, false);
+            }
+        }
+    } catch (const std::exception& ex) {
+        BOOST_LOG_TRIVIAL(error) << "Plugin startup failed: " << ex.what();
+    }
+
+    this->apply_mcp_settings();
+
     BOOST_LOG_TRIVIAL(info) << "finished post_init";
 //BBS: remove the single instance currently
 #ifdef _WIN32
@@ -1290,6 +1321,112 @@ wxDEFINE_EVENT(EVT_CHECK_NEW_VERSION_SF, wxCommandEvent);
 wxDEFINE_EVENT(EVT_SHOW_DIALOG, wxCommandEvent);
 wxDEFINE_EVENT(EVT_CONNECT_LAN_MODE_PRINT, wxCommandEvent);
 IMPLEMENT_APP(GUI_App)
+
+Mcp::AutomationRuntime* GUI_App::ensure_automation_runtime()
+{
+    if (this->is_closing())
+        return nullptr;
+    if (wxIsMainThread()) {
+        if (!m_automation)
+            m_automation = std::make_unique<Mcp::AutomationRuntime>();
+        m_automation->start();
+        return m_automation.get();
+    }
+
+    auto prom   = std::make_shared<std::promise<Mcp::AutomationRuntime*>>();
+    auto future = prom->get_future();
+    this->CallAfter([this, prom]() {
+        try {
+            prom->set_value(this->is_closing() ? nullptr : this->ensure_automation_runtime());
+        } catch (...) {
+            prom->set_value(nullptr);
+        }
+    });
+    while (future.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+        if (this->is_closing())
+            return nullptr;
+    }
+    return future.get();
+}
+
+void GUI_App::apply_mcp_settings()
+{
+    if (this->is_closing() || app_config == nullptr)
+        return;
+
+    const bool cli_enable = (init_params != nullptr && init_params->mcp_enabled);
+    const bool cfg_enable = app_config->get_bool("mcp_enabled");
+    const bool wanted     = cli_enable || cfg_enable;
+
+    int port = Automation::kDefaultPort;
+    if (init_params != nullptr && init_params->mcp_port > 0) {
+        port = init_params->mcp_port;
+    } else {
+        const std::string port_str = app_config->get("mcp_port");
+        if (!port_str.empty()) {
+            try {
+                const int parsed = std::stoi(port_str);
+                if (parsed > 0 && parsed <= 65535)
+                    port = parsed;
+            } catch (...) {}
+        }
+        if (m_page_http_server.is_started() && port == static_cast<int>(m_page_http_server.get_port())) {
+            BOOST_LOG_TRIVIAL(warning) << "Configured MCP port " << port
+                                       << " collides with built-in page HTTP server; falling back to "
+                                       << Automation::kDefaultPort;
+            port = Automation::kDefaultPort;
+            if (port_str == "13629") {
+                app_config->set("mcp_port", std::to_string(port));
+                app_config->save();
+            }
+        }
+    }
+
+    if (!wanted) {
+        if (m_mcp_endpoint)
+            m_mcp_endpoint->close();
+        if (m_automation)
+            m_automation->stop();
+        return;
+    }
+
+    if (!m_automation)
+        m_automation = std::make_unique<Mcp::AutomationRuntime>();
+    m_automation->start();
+
+    if (!m_mcp_endpoint) {
+        m_mcp_endpoint = std::make_unique<Mcp::McpEndpoint>(*m_automation, [](const std::string& reason) {
+            BOOST_LOG_TRIVIAL(warning) << "MCP endpoint startup/retry warning: " << reason;
+        });
+    }
+
+    std::string err;
+    if (!m_mcp_endpoint->open(port, err))
+        BOOST_LOG_TRIVIAL(warning) << "MCP endpoint listen failed on port " << port << ": " << err;
+}
+
+bool GUI_App::is_agent_activity_panel_shown() const
+{
+    return m_agent_activity_panel != nullptr && m_agent_activity_panel->IsShown();
+}
+
+void GUI_App::toggle_agent_activity_panel()
+{
+    if (this->is_closing())
+        return;
+    if (!m_automation)
+        m_automation = std::make_unique<Mcp::AutomationRuntime>();
+    if (m_agent_activity_panel == nullptr)
+        m_agent_activity_panel = new AgentActivityPanel(mainframe, m_automation->activity());
+
+    if (m_agent_activity_panel->IsShown()) {
+        m_agent_activity_panel->Hide();
+    } else {
+        m_agent_activity_panel->refresh_entries();
+        m_agent_activity_panel->Show();
+        m_agent_activity_panel->Raise();
+    }
+}
 
 //BBS: remove GCodeViewer as seperate APP logic
 //GUI_App::GUI_App(EAppMode mode)
@@ -1341,8 +1478,11 @@ void GUI_App::shutdown(bool isRecreate)
     }
 #endif
 
-    if (!m_is_recreating_gui)
+    if (!m_is_recreating_gui) {
         m_is_closing = true;
+        // Reject new plugin loads and switch plugin teardown to bounded waits early in app closing.
+        Slic3r::PluginManager::instance().set_shutting_down();
+    }
     stop_gateway_service();
 
 	if (m_removable_drive_manager) {
@@ -2111,6 +2251,8 @@ GUI_App::~GUI_App()
         BOOST_LOG_TRIVIAL(warning) << "~GUI_App: version-check callbacks still in flight, proceeding with teardown";
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< boost::format(": enter");
+    Slic3r::PluginManager::instance().shutdown();
+    Slic3r::PythonInterpreter::instance().shutdown();
     if (app_config != nullptr) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< boost::format(": destroy app_config");
         delete app_config;
@@ -2495,6 +2637,21 @@ int GUI_App::OnExit()
 #endif
     WidgetInspector::disable();
     GUI::unregister_modal_dialog_hook();
+
+    if (m_agent_activity_panel != nullptr) {
+        m_agent_activity_panel->Destroy();
+        m_agent_activity_panel = nullptr;
+    }
+    if (m_mcp_endpoint) {
+        m_mcp_endpoint->drain(std::chrono::milliseconds(2000));
+        m_mcp_endpoint->close();
+        m_mcp_endpoint.reset();
+    }
+    if (m_automation) {
+        m_automation->drain(std::chrono::milliseconds(2000));
+        m_automation->stop();
+        m_automation.reset();
+    }
 
     ::Slic3r::SnapLog::v1::SnapLogClient::instance().shutdown();
 
@@ -7122,6 +7279,22 @@ void  GUI_App::show_ip_address_enter_dialog_handler(wxCommandEvent& evt)
 {
     wxString title = evt.GetString();
     show_modal_ip_address_enter_dialog(title);
+}
+
+void GUI_App::open_plugins_dialog()
+{
+    if (mainframe == nullptr)
+        return;
+
+    if (m_plugins_dlg != nullptr) {
+        m_plugins_dlg->Show();
+        m_plugins_dlg->Raise();
+        return;
+    }
+
+    m_plugins_dlg = new PluginsDialog(mainframe);
+    m_plugins_dlg->Bind(wxEVT_DESTROY, [this](wxWindowDestroyEvent&) { m_plugins_dlg = nullptr; });
+    m_plugins_dlg->Show();
 }
 
 void GUI_App::open_preferences(size_t open_on_tab, const std::string& highlight_option)

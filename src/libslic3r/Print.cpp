@@ -21,6 +21,7 @@
 #include "GCode/PrintExtents.hpp"
 #include "Utils.hpp"
 #include "PrintConfig.hpp"
+#include "LifecycleEvents.hpp"
 #include "FilamentHotBedNozzleRules.hpp"
 #include "Model.hpp"
 #include "format.hpp"
@@ -259,6 +260,8 @@ void Print::clear()
 	std::scoped_lock<std::mutex> lock(this->state_mutex());
     // The following call should stop background processing if it is running.
     this->invalidate_all_steps();
+    m_slicing_job_id.clear();
+    m_slicing_job_plate_index = -1;
 	for (PrintObject *object : m_objects)
 		delete object;
 	m_objects.clear();
@@ -457,7 +460,12 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
             || opt_key == "wipe_tower_rotation_angle") {
             steps.emplace_back(psSkirtBrim);
         } else if (
-               opt_key == "initial_layer_print_height"
+               opt_key == "slicing_pipeline_plugin"
+            || opt_key == "plugins"
+            || opt_key == "print_plugin_config_overrides"
+            || opt_key == "printer_plugin_config_overrides"
+            || opt_key == "filament_plugin_config_overrides"
+            || opt_key == "initial_layer_print_height"
             || opt_key == "nozzle_diameter"
             // Local-Z pass heights are bounded by each nozzle's layer height limits.
             || opt_key == "min_layer_height"
@@ -2603,6 +2611,49 @@ std::map<ObjectID, unsigned int> getObjectExtruderMap(const Print& print) {
 }
 
 // Slicing process, running at a background thread.
+void Print::update_slicing_pipeline_plugin_active() { m_pipeline_plugin_active = slicing_pipeline_hook_active(this->full_print_config(), true); }
+
+void Print::notify_slicing_pipeline_step(PrintObject* object, SlicingPipelineStep step)
+{
+    if (!m_pipeline_plugin_active)
+        return;
+    SlicingPipelineHookContext context;
+    context.step        = step;
+    context.print       = this;
+    context.object      = object;
+    context.full_config = &this->full_print_config();
+    fire_slicing_pipeline_hook(std::move(context));
+}
+
+bool Print::pipeline_reslice_required() const
+{
+    return m_pipeline_plugin_active.load() || slicing_pipeline_hook_active(this->full_print_config());
+}
+
+void Print::invalidate_pipeline_cache()
+{
+    std::scoped_lock<std::mutex> lock(this->state_mutex());
+    this->invalidate_all_steps_without_cancel();
+    for (PrintObject* object : m_objects) {
+        object->clear_shared_object();
+        object->invalidate_all_steps_without_cancel();
+        object->m_slicing_params.valid = false;
+        object->clear_local_z_plan();
+    }
+}
+
+LifecycleEventContext Print::slicing_lifecycle_context(bool reuse_gcode) const
+{
+    LifecycleEventContext context;
+    context.id = std::to_string(this->model().id().id);
+    context.name = this->get_model_name();
+    context.source = reuse_gcode ? "CachedGCode" : "Slicing";
+    if (!reuse_gcode)
+        context.job_id = m_slicing_job_id;
+    context.index = context.job_id.empty() ? this->get_plate_index() : m_slicing_job_plate_index;
+    return context;
+}
+
 void Print::process(long long *time_cost_with_cache, bool use_cache)
 {
     long long start_time = 0, end_time = 0;
@@ -2613,8 +2664,27 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
 
     //compute the PrintObject with the same geometries
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": this=%1%, enter, use_cache=%2%, object size=%3%")%this%use_cache%m_objects.size();
-    if (m_objects.empty())
+    if (m_objects.empty()) {
+        m_slicing_job_id.clear();
+        m_slicing_job_plate_index = -1;
         return;
+    }
+
+    const bool plugins_were_active = m_pipeline_plugin_active;
+    this->update_slicing_pipeline_plugin_active();
+    if (m_pipeline_plugin_active || plugins_were_active) {
+        // Until plugins have a cache fingerprint, always rebuild their native inputs.
+        use_cache = false;
+        this->invalidate_pipeline_cache();
+    }
+
+    this->throw_if_canceled();
+    static std::atomic<unsigned long long> next_job_id{1};
+    m_slicing_job_id = std::to_string(next_job_id.fetch_add(1, std::memory_order_relaxed));
+    m_slicing_job_plate_index = this->get_plate_index();
+    auto lifecycle = this->slicing_lifecycle_context();
+    lifecycle.cancellation_check = [this]() { return this->canceled(); };
+    fire_lifecycle_event(LifecycleEvent::SliceStarted, lifecycle);
 
     for (PrintObject *obj : m_objects)
         obj->clear_shared_object();
@@ -2672,7 +2742,7 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
             PrintObject *obj =  m_objects[index];
             for (PrintObject *slicing_obj : need_slicing_objects)
             {
-                if (is_print_object_the_same(obj, slicing_obj)) {
+                if (!m_pipeline_plugin_active && is_print_object_the_same(obj, slicing_obj)) {
                     obj->set_shared_object(slicing_obj);
                     break;
                 }
@@ -2695,7 +2765,7 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
             if (need_slicing_objects.find(obj) == need_slicing_objects.end()) {
                 for (PrintObject *slicing_obj : need_slicing_objects)
                 {
-                    if (is_print_object_the_same(obj, slicing_obj)) {
+                    if (!m_pipeline_plugin_active && is_print_object_the_same(obj, slicing_obj)) {
                         obj->set_shared_object(slicing_obj);
                         found_shared = true;
                         break;
@@ -2749,13 +2819,20 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
         }
         for (PrintObject *obj : m_objects) {
             if (need_slicing_objects.count(obj) != 0) {
+                const bool ironing_was_done = obj->is_step_done(posIroning);
                 obj->ironing();
+                if (!ironing_was_done)
+                    this->notify_slicing_pipeline_step(obj, SlicingPipelineStep::posContouring);
             }
             else {
                 if (obj->set_started(posIroning))
                     obj->set_done(posIroning);
             }
         }
+
+        std::vector<char> support_was_done(m_objects.size());
+        for (size_t i = 0; i < m_objects.size(); ++i)
+            support_was_done[i] = m_objects[i]->is_step_done(posSupportMaterial);
 
         tbb::parallel_for(tbb::blocked_range<int>(0, int(m_objects.size())),
             [this, need_slicing_objects](const tbb::blocked_range<int>& range) {
@@ -2771,6 +2848,10 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
                 }
             }
         );
+
+        for (size_t i = 0; i < m_objects.size(); ++i)
+            if (!support_was_done[i] && m_objects[i]->is_step_done(posSupportMaterial))
+                this->notify_slicing_pipeline_step(m_objects[i], SlicingPipelineStep::posSupportMaterial);
 
         for (PrintObject* obj : m_objects) {
             if (need_slicing_objects.count(obj) != 0) {
@@ -2803,8 +2884,14 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
             else {
                 obj->make_perimeters();
                 obj->infill();
+                const bool ironing_was_done = obj->is_step_done(posIroning);
                 obj->ironing();
+                if (!ironing_was_done)
+                    this->notify_slicing_pipeline_step(obj, SlicingPipelineStep::posContouring);
+                const bool support_was_done = obj->is_step_done(posSupportMaterial);
                 obj->generate_support_material();
+                if (!support_was_done && obj->is_step_done(posSupportMaterial))
+                    this->notify_slicing_pipeline_step(obj, SlicingPipelineStep::posSupportMaterial);
                 obj->detect_overhangs_for_lift();
                 obj->estimate_curled_extrusions();
             }
@@ -2830,6 +2917,7 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
                 throw Slic3r::SlicingError("The print is empty. The model is not printable with current print settings.");
         }
         this->set_done(psWipeTower);
+        this->notify_slicing_pipeline_step(nullptr, SlicingPipelineStep::psWipeTower);
     }
     if (this->has_wipe_tower()) {
         m_fake_wipe_tower.set_pos({ m_config.wipe_tower_x.get_at(m_plate_index), m_config.wipe_tower_y.get_at(m_plate_index) });
@@ -2921,6 +3009,7 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
 
         this->finalize_first_layer_convex_hull();
         this->set_done(psSkirtBrim);
+        this->notify_slicing_pipeline_step(nullptr, SlicingPipelineStep::psSkirtBrim);
 
         if (time_cost_with_cache) {
             end_time = (long long)Slic3r::Utils::get_current_time_utc();
@@ -2973,6 +3062,8 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
     }
 
     BOOST_LOG_TRIVIAL(info) << "Slicing process finished." << log_memory_info();
+
+    fire_lifecycle_event(LifecycleEvent::SliceGeometryFinished, lifecycle);
 }
 
 // G-code export process, running at a background thread.
@@ -3799,6 +3890,10 @@ void Print::set_gcode_file_invalidated()
 //BBS: add gcode file preload logic
 void Print::export_gcode_from_previous_file(const std::string& file, GCodeProcessorResult* result, ThumbnailsGeneratorCallback thumbnail_cb)
 {
+    auto lifecycle = this->slicing_lifecycle_context(/*reuse_gcode=*/true);
+    lifecycle.msg = file;
+    lifecycle.cancellation_check = [this]() { return this->canceled(); };
+    fire_lifecycle_event(LifecycleEvent::GCodeExportStarted, lifecycle);
     try {
         GCodeProcessor processor;
         GCodeProcessor::s_IsBBLPrinter = is_BBL_printer();
@@ -3808,13 +3903,17 @@ void Print::export_gcode_from_previous_file(const std::string& file, GCodeProces
         processor.process_file(file);
 
         *result = std::move(processor.extract_result());
-    } catch (std::exception & /* ex */) {
+    } catch (std::exception &ex) {
         BOOST_LOG_TRIVIAL(error) << __FUNCTION__ <<  boost::format(": found errors when process gcode file %1%") %file.c_str();
+        lifecycle.code = LifecycleEvtCode::Error;
+        lifecycle.msg = file + "\n" + ex.what();
+        fire_lifecycle_event(LifecycleEvent::GCodeExportFinished, lifecycle);
         throw Slic3r::RuntimeError(
             std::string("Failed to process the G-code file ") + file + " from previous 3mf\n");
     }
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ <<  boost::format(":  process the G-code file %1% successfully")%file.c_str();
+    fire_lifecycle_event(LifecycleEvent::GCodeExportFinished, lifecycle);
 }
 
 std::tuple<float, float> Print::object_skirt_offset(double margin_height) const
