@@ -355,6 +355,21 @@ if (SLIC3R_GUI)
 
 
     add_subdirectory(widgets)
+
+    set(ORCA_BUNDLED_PYTHON_ROOT "")
+    foreach(_orca_prefix IN LISTS CMAKE_PREFIX_PATH)
+        if(EXISTS "${_orca_prefix}/libpython")
+            set(ORCA_BUNDLED_PYTHON_ROOT "${_orca_prefix}/libpython")
+            break()
+        endif()
+    endforeach()
+    if(NOT ORCA_BUNDLED_PYTHON_ROOT AND CMAKE_PREFIX_PATH)
+        list(GET CMAKE_PREFIX_PATH 0 _orca_first_prefix)
+        set(ORCA_BUNDLED_PYTHON_ROOT "${_orca_first_prefix}/libpython")
+        unset(_orca_first_prefix)
+    endif()
+    unset(_orca_prefix)
+
     add_subdirectory(slic3r)
 endif()
 
@@ -657,12 +672,12 @@ if (WIN32)
         if (SLIC3R_GUI)
             add_custom_command(TARGET Snapmaker_Orca POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${CMAKE_PREFIX_PATH}/libpython/python312.dll"
-                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140.dll"
-                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140_1.dll"
+                    "${ORCA_BUNDLED_PYTHON_ROOT}/python312.dll"
+                    "${ORCA_BUNDLED_PYTHON_ROOT}/vcruntime140.dll"
+                    "${ORCA_BUNDLED_PYTHON_ROOT}/vcruntime140_1.dll"
                     "$<TARGET_FILE_DIR:Snapmaker_Orca>"
                 COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
-                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_PREFIX_PATH}/libpython" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${ORCA_BUNDLED_PYTHON_ROOT}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
                 COMMENT "Copying Python runtime next to the executable"
                 VERBATIM)
         endif ()
@@ -691,12 +706,12 @@ if (WIN32)
         if (SLIC3R_GUI)
             add_custom_command(TARGET Snapmaker_Orca POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${CMAKE_PREFIX_PATH}/libpython/python312.dll"
-                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140.dll"
-                    "${CMAKE_PREFIX_PATH}/libpython/vcruntime140_1.dll"
+                    "${ORCA_BUNDLED_PYTHON_ROOT}/python312.dll"
+                    "${ORCA_BUNDLED_PYTHON_ROOT}/vcruntime140.dll"
+                    "${ORCA_BUNDLED_PYTHON_ROOT}/vcruntime140_1.dll"
                     "$<TARGET_FILE_DIR:Snapmaker_Orca>"
                 COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
-                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_PREFIX_PATH}/libpython" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${ORCA_BUNDLED_PYTHON_ROOT}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
                 COMMENT "Copying Python runtime next to the executable"
                 VERBATIM)
         endif ()
@@ -809,7 +824,7 @@ endif ()
 if(SLIC3R_GUI AND NOT WIN32)
     add_custom_command(TARGET Snapmaker_Orca POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_PREFIX_PATH}/libpython" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${ORCA_BUNDLED_PYTHON_ROOT}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
         COMMENT "Copying Python runtime next to the executable"
         VERBATIM)
 endif()
@@ -846,11 +861,11 @@ if (WIN32)
     endif()
     if(SLIC3R_GUI)
         install(FILES
-            "${CMAKE_PREFIX_PATH}/libpython/python312.dll"
-            "${CMAKE_PREFIX_PATH}/libpython/vcruntime140.dll"
-            "${CMAKE_PREFIX_PATH}/libpython/vcruntime140_1.dll"
+            "${ORCA_BUNDLED_PYTHON_ROOT}/python312.dll"
+            "${ORCA_BUNDLED_PYTHON_ROOT}/vcruntime140.dll"
+            "${ORCA_BUNDLED_PYTHON_ROOT}/vcruntime140_1.dll"
             DESTINATION ".")
-        install(DIRECTORY "${CMAKE_PREFIX_PATH}/libpython/" DESTINATION "python")
+        install(DIRECTORY "${ORCA_BUNDLED_PYTHON_ROOT}/" DESTINATION "python")
     endif()
     # MESA llvmpipe software-OpenGL fallback: the snapmaker-orca.exe shim loads
     # <install>/mesa/opengl32.dll before Snapmaker_Orca.dll whenever the system
