@@ -1115,6 +1115,8 @@ if(BUILD_TESTS)
         add_custom_target(tests)
     endif()
     foreach(_t IN ITEMS libnest2d_tests libslic3r_tests slic3rutils_tests fff_print_tests sla_print_tests
+                        automation_tests ai_print_assistant_tests mcp_catalog_tests
+                        plugin_host_tests slicing_pipeline_tests plugin_audit_tests plugin_mcp_tests
                         uninstall_watcher_lifecycle_tests uninstall_watcher_lifecycle_policy_tests
                         uninstall_watcher_command_tests)
         if(TARGET ${_t})
