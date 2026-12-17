@@ -16260,7 +16260,6 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
         }
         has_error = true;
         is_finished = true;
-        SNAP_LOG_BATCH(Error, "slice failed", {"eventName","slice_failed"}, {"reason", error_message});
     }
     if (evt.cancelled()) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", cancel event, status: %1%") % evt.status();

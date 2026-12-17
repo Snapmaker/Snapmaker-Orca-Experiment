@@ -878,7 +878,7 @@ Outcome<ObjectInfo> lay_object_on_face(std::size_t index, const std::array<doubl
 
     ModelInstance*   inst      = obj->instances[inst_idx];
     const Matrix3d   cur_rot   = inst->get_transformation().get_rotation_matrix().matrix().block<3, 3>(0, 0);
-    const Vec3d      world_dir = world_frame ? dir : (cur_rot * dir).normalized();
+    const Vec3d      world_dir = world_frame ? dir : Vec3d((cur_rot * dir).normalized());
     const Vec3d      down(0.0, 0.0, -1.0);
     Matrix3d         delta_rot;
     if (world_dir.dot(down) < -0.999999) {

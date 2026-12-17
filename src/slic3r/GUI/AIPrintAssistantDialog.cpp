@@ -60,8 +60,10 @@
 #include "Widgets/Button.hpp"
 #include "Widgets/ComboBox.hpp"
 #include "Widgets/Label.hpp"
+#ifdef __WINDOWS__
 #ifdef _MSW_DARK_MODE
 #include "dark_mode.hpp"
+#endif
 #endif
 
 namespace Slic3r::GUI {
@@ -389,9 +391,11 @@ void AIPrintAssistantPanel::style_window(wxWindow* window, const wxColour& backg
     m_theme_bindings.push_back({window, background, foreground});
     window->SetBackgroundColour(assistant_color(background));
     window->SetForegroundColour(assistant_color(foreground));
+#ifdef __WINDOWS__
 #ifdef _MSW_DARK_MODE
     if (dynamic_cast<wxScrollHelper*>(window) || dynamic_cast<wxTextCtrl*>(window) || dynamic_cast<wxListBox*>(window))
         NppDarkMode::SetDarkExplorerTheme(window->GetHWND());
+#endif
 #endif
 }
 
@@ -412,10 +416,12 @@ void AIPrintAssistantPanel::update_theme()
     for (const auto& item : m_theme_bindings) {
         item.window->SetBackgroundColour(assistant_color(item.background));
         item.window->SetForegroundColour(assistant_color(item.foreground));
+#ifdef __WINDOWS__
 #ifdef _MSW_DARK_MODE
         if (dynamic_cast<wxScrollHelper*>(item.window.get()) || dynamic_cast<wxTextCtrl*>(item.window.get()) ||
             dynamic_cast<wxListBox*>(item.window.get()))
             NppDarkMode::SetDarkExplorerTheme(item.window->GetHWND());
+#endif
 #endif
         item.window->Refresh();
     }

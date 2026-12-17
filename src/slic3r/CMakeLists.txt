@@ -996,20 +996,17 @@ find_package(Python3 ${_bundled_python_version} EXACT REQUIRED COMPONENTS Interp
 
 set(PYBIND11_NOPYTHON ON)
 find_package(pybind11 CONFIG REQUIRED)
-if(NOT TARGET pybind11::embed)
-    add_library(pybind11_embed INTERFACE)
-    target_link_libraries(pybind11_embed INTERFACE pybind11::headers Python3::Python)
-    target_compile_definitions(pybind11_embed INTERFACE PYBIND11_SIMPLE_GIL_MANAGEMENT)
-    add_library(pybind11::embed ALIAS pybind11_embed)
-endif()
+add_library(orca_pybind11_embed INTERFACE)
+target_link_libraries(orca_pybind11_embed INTERFACE pybind11::headers Python3::Python)
+target_compile_definitions(orca_pybind11_embed INTERFACE PYBIND11_SIMPLE_GIL_MANAGEMENT)
 
 if(SLIC3R_GUI_HAS_EXTRA)
     # Compile-time usage requirements for the split TUs; final Apple link can
     # still resolve gui<->extra cycles that GNU ld rejects.
-    target_link_libraries(libslic3r_gui_extra libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg pybind11::embed)
-    target_link_libraries(libslic3r_gui libslic3r_gui_extra libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg pybind11::embed)
+    target_link_libraries(libslic3r_gui_extra libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg orca_pybind11_embed)
+    target_link_libraries(libslic3r_gui libslic3r_gui_extra libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg orca_pybind11_embed)
 else()
-    target_link_libraries(libslic3r_gui libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg pybind11::embed)
+    target_link_libraries(libslic3r_gui libslic3r libslic3r_automation cereal::cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto noise::noise nanosvg orca_pybind11_embed)
 endif()
 
 # Root fix for the L3 layer: app-layer symbols referenced by the GUI library

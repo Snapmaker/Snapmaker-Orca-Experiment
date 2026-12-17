@@ -809,7 +809,7 @@ PreparedModelEdit prepare_model_edit(const Model&                    original,
         selector.deserialize(annotation.get_data());
         const Transform3d world     = inst.get_matrix() * volume.get_matrix();
         const auto        face      = p.at("face").get<std::string>();
-        const auto        normal    = face == "all" ? Vec3d::Zero().eval() : face_normal(face);
+        const Vec3d       normal    = face == "all" ? Vec3d(0., 0., 0.) : face_normal(face);
         const double      dot_limit = std::cos(p.value("angle_degrees", 10.) * PI / 180.);
         const Vec3d       lower     = vector_value(p, "box_min_mm", Vec3d::Constant(-10000));
         const Vec3d       upper     = vector_value(p, "box_max_mm", Vec3d::Constant(10000));
@@ -880,7 +880,7 @@ PreparedModelEdit prepare_model_edit(const Model&                    original,
         auto& volume = find_volume(object, operation.volume_id);
         if (!volume.mesh().is_splittable())
             throw std::runtime_error("This part has no disconnected components.");
-        edit.result["parts"] = volume.split(unsigned(std::max(size_t(1), colors.size())));
+        edit.result["parts"] = volume.split(unsigned(std::max(size_t(1), colors.size())), true);
         object.invalidate_bounding_box();
     } else if (action == "simplify") {
         auto&      volume = find_volume(object, operation.volume_id);
