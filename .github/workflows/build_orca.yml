@@ -13,6 +13,18 @@ on:
         arch:
           required: false
           type: string
+        publish:
+          required: false
+          type: boolean
+          default: false
+        release-id:
+          required: false
+          type: string
+          default: ''
+        release-tag:
+          required: false
+          type: string
+          default: ''
       outputs:
         release:
           description: "Release version/tag for the build"
@@ -253,8 +265,29 @@ jobs:
           df -h
 
  # Thanks to RaySajuuk, it's working now
+      - name: Check macOS signing secrets
+        id: mac_signing
+        if: ${{ inputs.publish && inputs.os == 'macos-15' }}
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          CERTIFICATE_ID: ${{ secrets.MACOS_CERTIFICATE_ID }}
+          APPLE_DEV_ACCOUNT: ${{ secrets.APPLE_DEV_ACCOUNT }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+          APP_PWD: ${{ secrets.APP_PWD }}
+        shell: bash
+        run: |
+          if [ -n "$BUILD_CERTIFICATE_BASE64" ] && [ -n "$P12_PASSWORD" ] && [ -n "$KEYCHAIN_PASSWORD" ] && \
+             [ -n "$CERTIFICATE_ID" ] && [ -n "$APPLE_DEV_ACCOUNT" ] && [ -n "$TEAM_ID" ] && [ -n "$APP_PWD" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::macOS 签名/公证 secrets 未配置完整，将发布未签名 DMG / signing secrets missing, publishing an unsigned DMG"
+          fi
+
       - name: Sign app and notary
-        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release_') || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15'
+        if: ${{ inputs.publish && inputs.os == 'macos-15' && steps.mac_signing.outputs.present == 'true' }}
         working-directory: ${{ github.workspace }}
         env:
           BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
@@ -307,7 +340,7 @@ jobs:
           fi
 
       - name: Create DMG without notary
-        if: github.ref != 'refs/heads/main' && inputs.os == 'macos-15' && github.ref != 'refs/heads/2.3.0-final' && !startsWith(github.ref, 'refs/heads/release_')
+        if: ${{ inputs.os == 'macos-15' && steps.mac_signing.outputs.present != 'true' }}
         working-directory: ${{ github.workspace }}
         run: |
           mkdir -p ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg
@@ -348,41 +381,40 @@ jobs:
           path: ${{ github.workspace }}/build/universal/Snapmaker_Orca/dSYM
           if-no-files-found: warn
 
-      - name: Deploy Mac release
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
-          asset_name: Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
-          asset_content_type: application/octet-stream
-          max_releases: 1 # optional, if there are more releases than this matching the asset_name, the oldest ones are going to be deleted
-
-      - name: Check if profile validator DMG exists
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15'
-        id: check_dmg
-        working-directory: ${{ github.workspace }}
-        run: |
-          if [ -f "Snapmaker_Orca_profile_validator_Mac_universal_${{ env.ver }}.dmg" ]; then
-            echo "exists=true" >> $GITHUB_OUTPUT
-            echo "DMG file found, will deploy"
-          else
-            echo "exists=false" >> $GITHUB_OUTPUT
-            echo "DMG file not found, skipping deployment"
-          fi
+      # Publishes to the prerelease created by build_all's publish_preflight.
+      # --clobber replaces same-name assets within THIS tag only; other tags are never touched.
+      - name: Publish Mac DMG
+        if: ${{ inputs.publish && inputs.os == 'macos-15' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release-tag }}"
+          SRC="Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg"
+          DST="Snapmaker_Orca_Mac_universal_${TAG}.dmg"
+          [ -f "$SRC" ] || { echo "::error::$SRC not found"; exit 1; }
+          mv "$SRC" "$DST"
+          gh release upload "$TAG" --clobber --repo "$REPO" "$DST"
 
-      - name: Deploy Mac Snapmaker_Orca_profile_validator DMG release
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15' && steps.check_dmg.outputs.exists == 'true'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/Snapmaker_Orca_profile_validator_Mac_universal_${{ env.ver }}.dmg
-          asset_name: Snapmaker_Orca_profile_validator_Mac_universal_nightly.dmg
-          asset_content_type: application/octet-stream
-          max_releases: 1
+      - name: Publish Mac profile validator DMG
+        if: ${{ inputs.publish && inputs.os == 'macos-15' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="Snapmaker_Orca_profile_validator_Mac_universal_${{ env.ver }}.dmg"
+          if [ ! -f "$SRC" ]; then
+            echo "profile validator DMG not built, skipping"
+            exit 0
+          fi
+          TAG="${{ inputs.release-tag }}"
+          DST="Snapmaker_Orca_profile_validator_Mac_universal_${TAG}.dmg"
+          mv "$SRC" "$DST"
+          gh release upload "$TAG" --clobber --repo "$REPO" "$DST"
 
 # Windows
       - name: setup MSVC
@@ -450,38 +482,53 @@ jobs:
           name: Snapmaker_Orca_profile_validator_Windows_${{ env.ver }}
           path: ${{ github.workspace }}/build/src/Release/Snapmaker_Orca_profile_validator.exe
 
-      - name: Deploy Windows release portable
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'windows-2022'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/build/Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip
-          asset_name: Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip
-          asset_content_type: application/x-zip-compressed
-          max_releases: 1
+      - name: Publish Windows portable zip
+        if: ${{ inputs.publish && inputs.os == 'windows-2022' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release-tag }}"
+          SRC="build/Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip"
+          DST="Snapmaker_Orca_Windows_${TAG}_portable.zip"
+          [ -f "$SRC" ] || { echo "::error::$SRC not found"; exit 1; }
+          mv "$SRC" "$DST"
+          gh release upload "$TAG" --clobber --repo "$REPO" "$DST"
 
-      - name: Deploy Windows release installer
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'windows-2022'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/build/Snapmaker_Orca_Windows_Installer_${{ env.ver }}.exe
-          asset_name: Snapmaker_Orca_Windows_Installer_${{ env.ver }}.exe
-          asset_content_type: application/x-msdownload
-          max_releases: 1
+      - name: Publish Windows installer
+        if: ${{ inputs.publish && inputs.os == 'windows-2022' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release-tag }}"
+          SRC="build/Snapmaker_Orca_Windows_Installer_${{ env.ver }}.exe"
+          DST="Snapmaker_Orca_Windows_Installer_${TAG}.exe"
+          [ -f "$SRC" ] || { echo "::error::$SRC not found"; exit 1; }
+          mv "$SRC" "$DST"
+          gh release upload "$TAG" --clobber --repo "$REPO" "$DST"
 
-      - name: Deploy Windows Snapmaker_Orca_profile_validator release
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'windows-2022'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/build/src/Release/Snapmaker_Orca_profile_validator.exe
-          asset_name: Snapmaker_Orca_profile_validator_Windows_nightly.exe
-          asset_content_type: application/x-msdownload
-          max_releases: 1
+      - name: Publish Windows profile validator
+        if: ${{ inputs.publish && inputs.os == 'windows-2022' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="build/src/Release/Snapmaker_Orca_profile_validator.exe"
+          if [ ! -f "$SRC" ]; then
+            echo "profile validator exe not built, skipping"
+            exit 0
+          fi
+          TAG="${{ inputs.release-tag }}"
+          DST="Snapmaker_Orca_profile_validator_Windows_${TAG}.exe"
+          mv "$SRC" "$DST"
+          gh release upload "$TAG" --clobber --repo "$REPO" "$DST"
 
 # Ubuntu
       - name: Install dependencies
@@ -538,37 +585,38 @@ jobs:
           name: Snapmaker_Orca_profile_validator_Linux_ubuntu_${{ env.ubuntu-ver }}_${{ env.ver }}
           path: './build/src/Release/Snapmaker_Orca_profile_validator'
 
-      - name: Deploy Ubuntu release
-        if: ${{ ! env.ACT && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && (inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04') }}
+      - name: Publish Ubuntu AppImage
+        if: ${{ ! env.ACT && inputs.publish && (inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04') }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
-          asset_name: Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}_Beta.AppImage
-          asset_content_type: application/octet-stream
-          max_releases: 1 # optional, if there are more releases than this matching the asset_name, the oldest ones are going to be deleted
-      - name: Deploy Ubuntu release
-        if: ${{ ! env.ACT && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'ubuntu-24.04' }}
-        uses: rickstaa/action-create-tag@v1
-        with:
-          tag: "nightly-builds"
-          tag_exists_error: false
-          force_push_tag: true
-          message: "nightly-builds"
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release-tag }}"
+          SRC="./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage"
+          DST="Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${TAG}.AppImage"
+          [ -f "$SRC" ] || { echo "::error::$SRC not found"; exit 1; }
+          mv "$SRC" "$DST"
+          gh release upload "$TAG" --clobber --repo "$REPO" "$DST"
 
-      - name: Deploy Ubuntu Snapmaker_Orca_profile_validator release
-        if: ${{ ! env.ACT && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && (inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04') }}
+      - name: Publish Ubuntu profile validator
+        if: ${{ ! env.ACT && inputs.publish && (inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04') }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ./build/src/Release/Snapmaker_Orca_profile_validator
-          asset_name: Snapmaker_Orca_profile_validator_Linux${{ env.ubuntu-ver-str }}_nightly
-          asset_content_type: application/octet-stream
-          max_releases: 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="./build/src/Release/Snapmaker_Orca_profile_validator"
+          if [ ! -f "$SRC" ]; then
+            echo "profile validator binary not built, skipping"
+            exit 0
+          fi
+          TAG="${{ inputs.release-tag }}"
+          DST="Snapmaker_Orca_profile_validator_Linux${{ env.ubuntu-ver-str }}_${TAG}"
+          mv "$SRC" "$DST"
+          gh release upload "$TAG" --clobber --repo "$REPO" "$DST"
 

@@ -1,6 +1,7 @@
 name: Build all
 
 on:
+  # Verification-only: schedule never publishes (publish requires workflow_dispatch).
   schedule:
     - cron: '17 20 * * *' # everyday 4:17 (Beijing time, UTC+8)
 
@@ -14,6 +15,23 @@ on:
         description: 'Force full rebuild (bypass dependency cache)'
         type: boolean
         default: false
+      publish:
+        description: 'Publish installers to a GitHub prerelease (release branches only)'
+        type: boolean
+        default: false
+      release-tag:
+        description: 'Release tag, e.g. v2.5.0-ai-assistant.1 (required when publish=true)'
+        type: string
+        default: ''
+
+# Publishing model (see wiki "Snapmaker Orca Experiment 分支管理 & 合流规则"):
+#   - main (default branch) never publishes; it only mirrors the upstream baseline.
+#   - Only branches listed in the RELEASE_BRANCHES repo variable (JSON array) may publish.
+#   - Publishing is on demand: a maintainer dispatches this workflow on the release branch
+#     with publish=true + release-tag=v<baseline>-<feature>.<revision>. Each publish keeps
+#     its own tag; assets are replaced only within the same tag.
+permissions:
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,8 +39,80 @@ concurrency:
   
 
 jobs:
+  # Fail fast (~30s) on invalid publish requests instead of after a multi-hour build.
+  publish_preflight:
+    name: Publish preflight (validate & prepare release)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-latest
+    outputs:
+      release-id: ${{ steps.resolve.outputs.release_id }}
+    steps:
+      - name: Checkout (for baseline version)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Validate publish request
+        env:
+          BRANCHES: ${{ vars.RELEASE_BRANCHES }}
+          REF: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" = "$DEFAULT_BRANCH" ]; then
+            echo "::error::默认分支 ($DEFAULT_BRANCH) 不发布 / the default branch never publishes"
+            exit 1
+          fi
+          if ! echo "$BRANCHES" | python3 -c "import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)" "$REF"; then
+            echo "::error::$REF 不在 RELEASE_BRANCHES 白名单中 / branch is not whitelisted. RELEASE_BRANCHES=$BRANCHES"
+            exit 1
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9][0-9A-Za-z.-]*-[A-Za-z0-9][A-Za-z0-9._-]*\.[0-9]+$'; then
+            echo "::error::release-tag 需形如 v<正式版号>-<特性名>.<修订号>，例如 v2.5.0-ai-assistant.1 / expected v<baseline>-<feature>.<revision>, got: '$TAG'"
+            exit 1
+          fi
+      - name: Resolve or create prerelease
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release-tag }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          RID=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.id' 2>/dev/null || true)
+          if [ -n "$RID" ]; then
+            echo "Reusing existing release $TAG (id=$RID); assets will be replaced (--clobber)"
+            echo "release_id=$RID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VER=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
+          BODY=$(cat <<EOF
+          ## 实验特性包 / Experimental build
+          - 特性分支 / Feature branch: \`$BRANCH\`
+          - 基线版本 / Baseline: V$VER
+          - 构建提交 / Build commit: $SHA
+          - 已知限制 / Known limitations: （维护者填写 / to be filled by the maintainer）
+          - 反馈 / Feedback: https://github.com/$REPO/issues
+
+          > ⚠️ Pre-release 实验包：与正式版可共存，请从本页面手动下载。
+          EOF
+          )
+          RID=$(gh api -X POST "repos/$REPO/releases" \
+            -f tag_name="$TAG" \
+            -f target_commitish="$SHA" \
+            -f name="$TAG" \
+            -F prerelease=true \
+            -F body="$BODY" \
+            --jq '.id')
+          echo "Created prerelease $TAG (id=$RID)"
+          echo "release_id=$RID" >> "$GITHUB_OUTPUT"
+
   build_all:
     name: Build All
+    needs: publish_preflight
+    if: ${{ !cancelled() && needs.publish_preflight.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -39,10 +129,14 @@ jobs:
       os: ${{ matrix.os }}
       arch: ${{ matrix.arch }}
       build-deps-only: ${{ inputs.build-deps-only || false }}
+      publish: ${{ inputs.publish && needs.publish_preflight.result == 'success' }}
+      release-id: ${{ needs.publish_preflight.outputs.release-id || '' }}
+      release-tag: ${{ inputs.release-tag || '' }}
     secrets: inherit
   flatpak:
     name: "Flatpak"
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build-deps-only }}
+    needs: publish_preflight
+    if: ${{ !cancelled() && needs.publish_preflight.result != 'failure' && (github.event_name != 'workflow_dispatch' || !inputs.build-deps-only) }}
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
       cancel-in-progress: false
@@ -68,6 +162,7 @@ jobs:
     env:
       # Passed into orca_deps / Snapmaker_Orca flatpak modules (see deps/CMakeLists.txt FLATPAK NPROC cap).
       FLATPAK_BUILDER_N_JOBS: ${{ matrix.variant.jobs }}
+      publish: ${{ inputs.publish && needs.publish_preflight.result == 'success' }}
       date:
       ver:
       ver_pure:
@@ -158,13 +253,40 @@ jobs:
         path: ${{ steps.find_bundle.outputs.path }}
         if-no-files-found: error
 
-    - name: Deploy Flatpak to nightly release
-      if: ${{github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final'}}
-      uses: WebFreak001/deploy-nightly@v3.2.0
-      with:
-        upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-        release_id: 169912305
-        asset_path: ${{ steps.find_bundle.outputs.path }}
-        asset_name: Snapmaker_Orca-Linux-flatpak_${{ env.ver }}_${{ matrix.variant.arch }}_Beta.flatpak
-        asset_content_type: application/octet-stream
-        max_releases: 1 # optional, if there are more releases than this matching the asset_name, the oldest ones are going to be deleted
+    # Uploads to the prerelease created by publish_preflight; same-name assets are
+    # replaced, other releases are never touched (per-branch tags are kept).
+    - name: Publish Flatpak bundle
+      if: ${{ env.publish == 'true' }}
+      shell: bash
+      env:
+        RELEASE_TOKEN: ${{ github.token }}
+        RELEASE_ID: ${{ needs.publish_preflight.outputs.release-id }}
+        TAG: ${{ inputs.release-tag }}
+      run: |
+        set -euo pipefail
+        cat > /tmp/publish_asset.py <<'PY'
+        import json, os, sys, urllib.error, urllib.parse, urllib.request
+        token, release_id = os.environ["RELEASE_TOKEN"], os.environ["RELEASE_ID"]
+        repo = os.environ["GITHUB_REPOSITORY"]
+        api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+        path, name = sys.argv[1], sys.argv[2]
+        def call(url, data=None, method="GET", ctype="application/json"):
+            req = urllib.request.Request(url, data=data, method=method, headers={
+                "Authorization": f"token {token}",
+                "Accept": "application/vnd.github+json",
+                "Content-Type": ctype,
+            })
+            return urllib.request.urlopen(req)
+        # clobber: drop a same-name asset first so re-publishing the same tag replaces it
+        with call(f"{api}/repos/{repo}/releases/{release_id}/assets") as r:
+            for asset in json.load(r):
+                if asset["name"] == name:
+                    call(f"{api}/repos/{repo}/releases/assets/{asset['id']}", method="DELETE")
+                    print(f"replaced existing asset {name}")
+        upload = f"{api}/repos/{repo}/releases/{release_id}/assets?name={urllib.parse.quote(name)}"
+        with open(path, "rb") as f, call(upload, data=f.read(), method="POST", ctype="application/octet-stream") as r:
+            print(f"uploaded {name} -> {json.load(r).get('browser_download_url')}")
+        PY
+        ASSET="Snapmaker_Orca-Linux-flatpak_${TAG}_${{ matrix.variant.arch }}.flatpak"
+        cp "${{ steps.find_bundle.outputs.path }}" "/tmp/$ASSET"
+        python3 /tmp/publish_asset.py "/tmp/$ASSET" "$ASSET"

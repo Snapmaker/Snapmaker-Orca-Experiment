@@ -12,6 +12,18 @@ on:
       build-deps-only:
         required: false
         type: boolean
+      publish:
+        required: false
+        type: boolean
+        default: false
+      release-id:
+        required: false
+        type: string
+        default: ''
+      release-tag:
+        required: false
+        type: string
+        default: ''
 
 jobs:
   check_cache: # determines if there is a cache and outputs variables used in caching process
@@ -56,4 +68,7 @@ jobs:
       os: ${{ inputs.os }}
       arch: ${{ inputs.arch }}
       build-deps-only: ${{ inputs.build-deps-only }}
+      publish: ${{ inputs.publish }}
+      release-id: ${{ inputs.release-id }}
+      release-tag: ${{ inputs.release-tag }}
     secrets: inherit
