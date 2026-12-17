@@ -827,6 +827,14 @@ if(SLIC3R_GUI AND NOT WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${ORCA_BUNDLED_PYTHON_ROOT}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
         COMMENT "Copying Python runtime next to the executable"
         VERBATIM)
+    if(APPLE)
+        # Ad-hoc sign all staged executables, libraries, and scripts inside
+        # Contents/MacOS/python before Xcode runs CodeSign on the .app bundle.
+        add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+            COMMAND sh -c "chmod -R u+w \"$1\" && find \"$1\" -type f \\( -perm -111 -o -name '*.dylib' -o -name '*.so' \\) -exec /usr/bin/codesign --force --sign - {} +" _ "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+            COMMENT "Ad-hoc signing bundled Python runtime"
+            VERBATIM)
+    endif()
 endif()
 if(SLIC3R_GUI AND NOT WIN32 AND ORCA_BUNDLED_UV_EXECUTABLE AND EXISTS "${ORCA_BUNDLED_UV_EXECUTABLE}")
     add_custom_command(TARGET Snapmaker_Orca POST_BUILD
@@ -835,6 +843,12 @@ if(SLIC3R_GUI AND NOT WIN32 AND ORCA_BUNDLED_UV_EXECUTABLE AND EXISTS "${ORCA_BU
         COMMAND chmod +x "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv/${ORCA_BUNDLED_UV_FILENAME}"
         COMMENT "Copying bundled uv next to the executable"
         VERBATIM)
+    if(APPLE)
+        add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+            COMMAND /usr/bin/codesign --force --sign - "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv/${ORCA_BUNDLED_UV_FILENAME}"
+            COMMENT "Ad-hoc signing bundled uv"
+            VERBATIM)
+    endif()
 endif()
 
 # Slic3r binary install target. Default build type is release in case no CMAKE_BUILD_TYPE is provided.
