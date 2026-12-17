@@ -367,6 +367,9 @@ boost::filesystem::path find_bundled_python_home()
     namespace fs = boost::filesystem;
 
 #ifdef __APPLE__
+    fs::path shared_bundle_python = fs::path(resources_dir()).parent_path() / "SharedSupport" / "python";
+    if (valid_python_home(shared_bundle_python))
+        return shared_bundle_python;
     fs::path bundle_python = fs::path(resources_dir()).parent_path() / "MacOS" / "python";
     if (valid_python_home(bundle_python))
         return bundle_python;
@@ -479,6 +482,9 @@ std::string PythonInterpreter::bundled_uv_path()
     const std::string uv_exe               = executable_name("uv");
     const std::vector<fs::path> candidates = {
         fs::path(resources_dir()) / "tools" / "uv" / uv_exe,
+#ifdef __APPLE__
+        fs::path(resources_dir()).parent_path() / "SharedSupport" / "tools" / "uv" / uv_exe,
+#endif
         boost::dll::program_location().parent_path() / "tools" / "uv" / uv_exe,
     };
 

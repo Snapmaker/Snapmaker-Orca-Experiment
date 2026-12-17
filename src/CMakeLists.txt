@@ -533,7 +533,11 @@ endif (MINGW)
 # find the copy staged next to it. Xcode does not honor BUILD_RPATH.
 if (SLIC3R_GUI)
     if (APPLE)
-        target_link_options(Snapmaker_Orca PRIVATE "LINKER:-rpath,@executable_path/python/lib")
+        if (CMAKE_MACOSX_BUNDLE)
+            target_link_options(Snapmaker_Orca PRIVATE "LINKER:-rpath,@executable_path/../SharedSupport/python/lib")
+        else ()
+            target_link_options(Snapmaker_Orca PRIVATE "LINKER:-rpath,@executable_path/python/lib")
+        endif ()
     elseif (UNIX AND NOT WIN32)
         set_target_properties(Snapmaker_Orca PROPERTIES
             BUILD_RPATH "$ORIGIN/python/lib"
@@ -820,32 +824,48 @@ else ()
 endif ()
 
 # macOS and Linux dev builds never run install(), so stage the deps libpython
-# beside the binary. Windows copies it in the block above.
+# beside the binary (or in Contents/SharedSupport for macOS .app bundles so
+# non-executable Python files do not break Xcode CodeSign under Contents/MacOS).
 if(SLIC3R_GUI AND NOT WIN32)
-    add_custom_command(TARGET Snapmaker_Orca POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${ORCA_BUNDLED_PYTHON_ROOT}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
-        COMMENT "Copying Python runtime next to the executable"
-        VERBATIM)
-    if(APPLE)
-        # Ad-hoc sign all staged executables, libraries, and scripts inside
-        # Contents/MacOS/python before Xcode runs CodeSign on the .app bundle.
+    if(APPLE AND CMAKE_MACOSX_BUNDLE)
+        set(_orca_runtime_stage_dir "$<TARGET_FILE_DIR:Snapmaker_Orca>/../SharedSupport")
         add_custom_command(TARGET Snapmaker_Orca POST_BUILD
-            COMMAND sh -c "chmod -R u+w \"$1\" && find \"$1\" -type f \\( -perm -111 -o -name '*.dylib' -o -name '*.so' \\) -exec /usr/bin/codesign --force --sign - {} +" _ "$<TARGET_FILE_DIR:Snapmaker_Orca>/python"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/python" "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_orca_runtime_stage_dir}"
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${_orca_runtime_stage_dir}/python"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${ORCA_BUNDLED_PYTHON_ROOT}" "${_orca_runtime_stage_dir}/python"
+            COMMENT "Copying Python runtime into Contents/SharedSupport"
+            VERBATIM)
+    else()
+        set(_orca_runtime_stage_dir "$<TARGET_FILE_DIR:Snapmaker_Orca>")
+        add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${_orca_runtime_stage_dir}/python"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${ORCA_BUNDLED_PYTHON_ROOT}" "${_orca_runtime_stage_dir}/python"
+            COMMENT "Copying Python runtime next to the executable"
+            VERBATIM)
+    endif()
+    if(APPLE)
+        add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+            COMMAND sh -c "chmod -R u+w \"$1\" && find \"$1\" -type f \\( -perm -111 -o -name '*.dylib' -o -name '*.so' \\) -exec /usr/bin/codesign --force --sign - {} +" _ "${_orca_runtime_stage_dir}/python"
             COMMENT "Ad-hoc signing bundled Python runtime"
             VERBATIM)
     endif()
 endif()
 if(SLIC3R_GUI AND NOT WIN32 AND ORCA_BUNDLED_UV_EXECUTABLE AND EXISTS "${ORCA_BUNDLED_UV_EXECUTABLE}")
+    if(APPLE AND CMAKE_MACOSX_BUNDLE)
+        set(_orca_uv_stage_dir "$<TARGET_FILE_DIR:Snapmaker_Orca>/../SharedSupport/tools/uv")
+    else()
+        set(_orca_uv_stage_dir "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv")
+    endif()
     add_custom_command(TARGET Snapmaker_Orca POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORCA_BUNDLED_UV_EXECUTABLE}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv/${ORCA_BUNDLED_UV_FILENAME}"
-        COMMAND chmod +x "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv/${ORCA_BUNDLED_UV_FILENAME}"
-        COMMENT "Copying bundled uv next to the executable"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_orca_uv_stage_dir}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ORCA_BUNDLED_UV_EXECUTABLE}" "${_orca_uv_stage_dir}/${ORCA_BUNDLED_UV_FILENAME}"
+        COMMAND chmod +x "${_orca_uv_stage_dir}/${ORCA_BUNDLED_UV_FILENAME}"
+        COMMENT "Copying bundled uv into runtime directory"
         VERBATIM)
     if(APPLE)
         add_custom_command(TARGET Snapmaker_Orca POST_BUILD
-            COMMAND /usr/bin/codesign --force --sign - "$<TARGET_FILE_DIR:Snapmaker_Orca>/tools/uv/${ORCA_BUNDLED_UV_FILENAME}"
+            COMMAND /usr/bin/codesign --force --sign - "${_orca_uv_stage_dir}/${ORCA_BUNDLED_UV_FILENAME}"
             COMMENT "Ad-hoc signing bundled uv"
             VERBATIM)
     endif()
