@@ -410,6 +410,49 @@ function build_universal() {
         install_name_tool -change "@rpath/libsentry.dylib" "@executable_path/../Frameworks/libsentry.dylib" "${UNIVERSAL_APP}/${BINARY_PATH}" 2>/dev/null || true
         codesign --force --sign - "${UNIVERSAL_APP}/${BINARY_PATH}" 2>/dev/null || true
     fi
+
+    # Create universal Mach-O binaries inside Contents/SharedSupport (bundled Python runtime and uv)
+    local arm64_app="${PROJECT_DIR}/build/arm64/Snapmaker_Orca/Snapmaker Orca.app"
+    local x86_app="${PROJECT_DIR}/build/x86_64/Snapmaker_Orca/Snapmaker Orca.app"
+    if [ -d "${arm64_app}/Contents/SharedSupport" ]; then
+        echo "Creating universal Mach-O binaries in Contents/SharedSupport..."
+        local shared_merged=0
+        local arm64_item rel x86_item out_item file_desc
+        while IFS= read -r -d '' arm64_item; do
+            file_desc="$(file -b "${arm64_item}")"
+            case "${file_desc}" in
+                *"Mach-O universal binary"*)
+                    continue
+                    ;;
+                *"Mach-O"*)
+                    ;;
+                *)
+                    continue
+                    ;;
+            esac
+            rel="${arm64_item#${arm64_app}/}"
+            x86_item="${x86_app}/${rel}"
+            out_item="${UNIVERSAL_APP}/${rel}"
+            if [ ! -f "${x86_item}" ]; then
+                echo "Error: missing x86_64 counterpart for universal merge: ${x86_item}" >&2
+                exit 1
+            fi
+            chmod u+w "${out_item}" 2>/dev/null || true
+            lipo -create "${x86_item}" "${arm64_item}" -output "${out_item}"
+            lipo "${out_item}" -verify_arch arm64 x86_64
+            codesign --force --sign - "${out_item}"
+            shared_merged=$((shared_merged + 1))
+        done < <(find "${arm64_app}/Contents/SharedSupport" -type f -print0)
+        if [ "${shared_merged}" -eq 0 ]; then
+            echo "Error: no Mach-O binaries found under ${arm64_app}/Contents/SharedSupport" >&2
+            exit 1
+        fi
+        echo "Merged ${shared_merged} universal Mach-O binaries in Contents/SharedSupport."
+        if [ -f "${UNIVERSAL_APP}/Contents/SharedSupport/tools/uv/uv" ]; then
+            lipo "${UNIVERSAL_APP}/Contents/SharedSupport/tools/uv/uv" -verify_arch arm64 x86_64
+            lipo -info "${UNIVERSAL_APP}/Contents/SharedSupport/tools/uv/uv"
+        fi
+    fi
     
     # Create universal binary for profile validator if it exists
     if [ -f "$PROJECT_DIR/build/arm64/Snapmaker_Orca/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ] && \

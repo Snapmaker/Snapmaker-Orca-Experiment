@@ -419,6 +419,35 @@ if [ -f "$APP_MACOS_DIR/Snapmaker Orca Monitor" ]; then
     codesign_item "$APP_MACOS_DIR/Snapmaker Orca Monitor"
 fi
 
+# 2.3.1 Sign bundled SharedSupport Mach-O binaries (Python runtime and uv)
+APP_SHARED_SUPPORT_DIR="$FINAL_APP/Contents/SharedSupport"
+if [ -d "$APP_SHARED_SUPPORT_DIR" ]; then
+    echo "2.3.1 Signing bundled SharedSupport Mach-O binaries (runtime)..."
+    shared_macho_count=0
+    # Sign shared libraries (.dylib / .so) first
+    while IFS= read -r -d '' item; do
+        if file -b "$item" | grep -q "Mach-O"; then
+            chmod u+w "$item" 2>/dev/null || true
+            codesign_item "$item"
+            shared_macho_count=$((shared_macho_count + 1))
+        fi
+    done < <(find "$APP_SHARED_SUPPORT_DIR" -type f \( -name '*.dylib' -o -name '*.so' \) -print0)
+
+    # Sign standalone Mach-O executables (python3, uv, etc.) with entitlements so
+    # subprocess Python can load third-party plugin extension wheels under Hardened Runtime
+    while IFS= read -r -d '' item; do
+        case "$item" in
+            *.dylib|*.so) continue ;;
+        esac
+        if file -b "$item" | grep -q "Mach-O"; then
+            chmod u+w "$item" 2>/dev/null || true
+            codesign_item --entitlements "$ENTITLEMENTS" "$item"
+            shared_macho_count=$((shared_macho_count + 1))
+        fi
+    done < <(find "$APP_SHARED_SUPPORT_DIR" -type f -perm -111 -print0)
+    echo "  - Signed ${shared_macho_count} Mach-O binaries in Contents/SharedSupport"
+fi
+
 # 2.4 Sign the whole app bundle (apply entitlements)
 echo "2.4 Signing the app bundle (applying entitlements)..."
 echo "  This signs all components and applies entitlements to the main executable"
