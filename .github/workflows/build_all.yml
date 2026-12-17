@@ -26,13 +26,11 @@ on:
 
 # Publishing model (see wiki "Snapmaker Orca Experiment 分支管理 & 合流规则"):
 #   - main (default branch) never publishes; it only mirrors the upstream baseline.
-#   - Only branches listed in the RELEASE_BRANCHES repo variable (JSON array) may publish.
-#   - Publishing is on demand: a maintainer dispatches this workflow on the release branch
-#     with publish=true + release-tag=v<baseline>-<feature>.<revision>. Each publish keeps
-#     its own tag; assets are replaced only within the same tag.
-permissions:
-  contents: write
-
+#   - Only feature_* branches whitelisted in the RELEASE_BRANCHES repo variable (JSON
+#     array) may publish, on demand, to a per-release tag v<baseline>-<feature>.<rev>.
+#   - The release is created as a DRAFT in preflight and only undrafted by the
+#     publish_release job after every build job succeeded.
+#   - contents: write is granted per-job to publish-related jobs only.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -40,12 +38,17 @@ concurrency:
 
 jobs:
   # Fail fast (~30s) on invalid publish requests instead of after a multi-hour build.
+  # Creates a DRAFT release; publish_release undrafts it only after every build job
+  # succeeded, so a failed run never leaves a public empty/incomplete release.
   publish_preflight:
-    name: Publish preflight (validate & prepare release)
+    name: Publish preflight (validate & prepare draft release)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       release-id: ${{ steps.resolve.outputs.release_id }}
+      upload-url: ${{ steps.resolve.outputs.upload_url }}
     steps:
       - name: Checkout (for baseline version)
         uses: actions/checkout@v5
@@ -57,21 +60,45 @@ jobs:
           REF: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           TAG: ${{ inputs.release-tag }}
+          BUILD_DEPS_ONLY: ${{ inputs.build-deps-only }}
         run: |
           set -euo pipefail
           if [ "$REF" = "$DEFAULT_BRANCH" ]; then
-            echo "::error::默认分支 ($DEFAULT_BRANCH) 不发布 / the default branch never publishes"
+            echo "::error::the default branch ($DEFAULT_BRANCH) never publishes"
+            exit 1
+          fi
+          if [ "$BUILD_DEPS_ONLY" = "true" ]; then
+            echo "::error::publish cannot be combined with build-deps-only (it would produce an incomplete release)"
             exit 1
           fi
           if ! echo "$BRANCHES" | python3 -c "import json,sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)" "$REF"; then
-            echo "::error::$REF 不在 RELEASE_BRANCHES 白名单中 / branch is not whitelisted. RELEASE_BRANCHES=$BRANCHES"
+            echo "::error::$REF is not whitelisted in RELEASE_BRANCHES=$BRANCHES"
             exit 1
           fi
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9][0-9A-Za-z.-]*-[A-Za-z0-9][A-Za-z0-9._-]*\.[0-9]+$'; then
-            echo "::error::release-tag 需形如 v<正式版号>-<特性名>.<修订号>，例如 v2.5.0-ai-assistant.1 / expected v<baseline>-<feature>.<revision>, got: '$TAG'"
+          case "$REF" in
+            feature_*) echo "FEATURE=${REF#feature_}" >> "$GITHUB_ENV" ;;
+            *) echo "::error::publishing branches must be named feature_<name>, got '$REF'"; exit 1 ;;
+          esac
+          VER=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
+          echo "BASELINE=$VER" >> "$GITHUB_ENV"
+          # tag = v<baseline>-<feature>.<revision>; feature must match the branch name,
+          # baseline must match version.inc. Rejects cross-branch and stale-baseline tags.
+          TAG_BASELINE=$(printf '%s' "$TAG" | sed -En 's/^v([0-9][0-9A-Za-z.]*)-([A-Za-z0-9][A-Za-z0-9._-]*)\.([0-9]+)$/\1/p')
+          TAG_FEATURE=$(printf '%s' "$TAG" | sed -En 's/^v([0-9][0-9A-Za-z.]*)-([A-Za-z0-9][A-Za-z0-9._-]*)\.([0-9]+)$/\2/p')
+          TAG_REVISION=$(printf '%s' "$TAG" | sed -En 's/^v([0-9][0-9A-Za-z.]*)-([A-Za-z0-9][A-Za-z0-9._-]*)\.([0-9]+)$/\3/p')
+          if [ -z "$TAG_BASELINE" ] || [ -z "$TAG_FEATURE" ] || [ -z "$TAG_REVISION" ]; then
+            echo "::error::release-tag must look like v<baseline>-<feature>.<revision> (e.g. v${VER}-${REF#feature_}.1), got '$TAG'"
             exit 1
           fi
-      - name: Resolve or create prerelease
+          if [ "$TAG_FEATURE" != "${REF#feature_}" ]; then
+            echo "::error::tag feature '$TAG_FEATURE' does not match the branch-derived feature '${REF#feature_}' (branch '$REF')"
+            exit 1
+          fi
+          if [ "$TAG_BASELINE" != "$VER" ]; then
+            echo "::error::tag baseline '$TAG_BASELINE' does not match version.inc ($VER); rebase the branch or use the matching baseline in the tag"
+            exit 1
+          fi
+      - name: Resolve or create draft release
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
@@ -81,38 +108,85 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          RID=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.id' 2>/dev/null || true)
-          if [ -n "$RID" ]; then
-            echo "Reusing existing release $TAG (id=$RID); assets will be replaced (--clobber)"
-            echo "release_id=$RID" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          VER=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
-          BODY=$(cat <<EOF
-          ## 实验特性包 / Experimental build
-          - 特性分支 / Feature branch: \`$BRANCH\`
-          - 基线版本 / Baseline: V$VER
-          - 构建提交 / Build commit: $SHA
-          - 已知限制 / Known limitations: （维护者填写 / to be filled by the maintainer）
-          - 反馈 / Feedback: https://github.com/$REPO/issues
-
-          > ⚠️ Pre-release 实验包：与正式版可共存，请从本页面手动下载。
-          EOF
-          )
-          RID=$(gh api -X POST "repos/$REPO/releases" \
-            -f tag_name="$TAG" \
-            -f target_commitish="$SHA" \
-            -f name="$TAG" \
-            -F prerelease=true \
-            -F body="$BODY" \
-            --jq '.id')
-          echo "Created prerelease $TAG (id=$RID)"
-          echo "release_id=$RID" >> "$GITHUB_OUTPUT"
+          cat > /tmp/resolve_release.py <<'PY'
+          import json, os, sys, urllib.error, urllib.request
+          tok = os.environ["GH_TOKEN"]
+          api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+          repo, tag, sha = os.environ["REPO"], os.environ["TAG"], os.environ["SHA"]
+          ver, branch = os.environ["BASELINE"], os.environ["FEATURE"]
+          def call(url, data=None):
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps(data).encode() if data is not None else None,
+                  headers={"Authorization": f"token {tok}",
+                           "Accept": "application/vnd.github+json",
+                           **({"Content-Type": "application/json"} if data is not None else {})})
+              try:
+                  with urllib.request.urlopen(req) as r:
+                      return r.status, json.loads(r.read() or b"{}")
+              except urllib.error.HTTPError as e:
+                  try:
+                      payload = json.loads(e.read() or b"{}")
+                  except Exception:
+                      payload = {}
+                  return e.code, payload
+          status, rel = call(f"{api}/repos/{repo}/releases/tags/{tag}")
+          if status not in (200, 404):
+              print(f"::error::unexpected HTTP {status} looking up release by tag"); sys.exit(1)
+          if status == 404:
+              # tag lookup never matches drafts; scan the list for a draft with this tag
+              status2, rels = call(f"{api}/repos/{repo}/releases?per_page=100")
+              if status2 != 200:
+                  print(f"::error::unexpected HTTP {status2} listing releases"); sys.exit(1)
+              drafts = [r for r in rels if r.get("draft") and r.get("tag_name") == tag]
+              rel = drafts[0] if drafts else None
+          if rel is not None:
+              # re-publishing is only allowed for the exact same build commit;
+              # a new commit must go out under a new (incremented) revision
+              tc = rel.get("target_commitish", "")
+              if tc != sha:
+                  rev = int(tag.rsplit(".", 1)[1])
+                  print(f"::error::tag {tag} already belongs to commit {tc or 'unknown'}, not this build ({sha}). "
+                        f"Same-commit re-publish only; for new code use revision {rev + 1}: {tag.rsplit('.', 1)[0]}.{rev + 1}")
+                  sys.exit(1)
+              rid = rel["id"]
+              print(f"reusing release id {rid} (draft={rel.get('draft')})")
+          else:
+              body = (
+                  "## Experimental build / 实验特性包\n"
+                  f"- Feature branch / 特性分支: `{branch}`\n"
+                  f"- Baseline / 基线版本: V{ver} (version.inc)\n"
+                  f"- Build commit / 构建提交: {sha}\n"
+                  "- Known limitations / 已知限制: (to be filled by the maintainer / 由维护者填写)\n"
+                  f"- Feedback / 反馈: https://github.com/{repo}/issues\n\n"
+                  "> Experimental build based on a feature branch; it may be unstable and is not\n"
+                  "> covered by automatic updates. Coexistence with the stable release depends on\n"
+                  "> that branch's isolation work and is not guaranteed by default.\n"
+              )
+              status3, created = call(f"{api}/repos/{repo}/releases", {
+                  "tag_name": tag, "target_commitish": sha, "name": tag,
+                  "draft": True, "prerelease": True, "body": body})
+              if status3 != 201:
+                  print(f"::error::failed to create draft release (HTTP {status3}): {created.get('message', '')[:200]}")
+                  sys.exit(1)
+              rel, rid = created, created["id"]
+              print(f"created draft release id {rid}")
+          if not isinstance(rid, int) or rid <= 0:
+              print(f"::error::invalid release id: {rid!r}"); sys.exit(1)
+          upload_url = rel.get("upload_url", "").split("{")[0]
+          if not upload_url.startswith("https://uploads.github.com/"):
+              print(f"::error::unexpected upload_url: {upload_url}"); sys.exit(1)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"release_id={rid}\nupload_url={upload_url}\n")
+          PY
+          python3 /tmp/resolve_release.py
 
   build_all:
     name: Build All
     needs: publish_preflight
     if: ${{ !cancelled() && needs.publish_preflight.result != 'failure' }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -137,6 +211,8 @@ jobs:
     name: "Flatpak"
     needs: publish_preflight
     if: ${{ !cancelled() && needs.publish_preflight.result != 'failure' && (github.event_name != 'workflow_dispatch' || !inputs.build-deps-only) }}
+    permissions:
+      contents: write
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
       cancel-in-progress: false
@@ -253,40 +329,93 @@ jobs:
         path: ${{ steps.find_bundle.outputs.path }}
         if-no-files-found: error
 
-    # Uploads to the prerelease created by publish_preflight; same-name assets are
-    # replaced, other releases are never touched (per-branch tags are kept).
+    # Uploads to the DRAFT release created by publish_preflight via its canonical
+    # upload_url (uploads.github.com). Re-publish flow: upload under a temp name,
+    # verify, then delete the old asset and rename — a failed upload never removes
+    # the previous asset. Other releases/tags are never touched.
     - name: Publish Flatpak bundle
       if: ${{ env.publish == 'true' }}
       shell: bash
       env:
         RELEASE_TOKEN: ${{ github.token }}
         RELEASE_ID: ${{ needs.publish_preflight.outputs.release-id }}
+        UPLOAD_URL: ${{ needs.publish_preflight.outputs.upload-url }}
         TAG: ${{ inputs.release-tag }}
       run: |
         set -euo pipefail
         cat > /tmp/publish_asset.py <<'PY'
         import json, os, sys, urllib.error, urllib.parse, urllib.request
-        token, release_id = os.environ["RELEASE_TOKEN"], os.environ["RELEASE_ID"]
-        repo = os.environ["GITHUB_REPOSITORY"]
+        tok = os.environ["RELEASE_TOKEN"]
+        rid, upload_base = os.environ["RELEASE_ID"], os.environ["UPLOAD_URL"]
         api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+        repo = os.environ["GITHUB_REPOSITORY"]
         path, name = sys.argv[1], sys.argv[2]
-        def call(url, data=None, method="GET", ctype="application/json"):
-            req = urllib.request.Request(url, data=data, method=method, headers={
-                "Authorization": f"token {token}",
-                "Accept": "application/vnd.github+json",
-                "Content-Type": ctype,
-            })
-            return urllib.request.urlopen(req)
-        # clobber: drop a same-name asset first so re-publishing the same tag replaces it
-        with call(f"{api}/repos/{repo}/releases/{release_id}/assets") as r:
-            for asset in json.load(r):
-                if asset["name"] == name:
-                    call(f"{api}/repos/{repo}/releases/assets/{asset['id']}", method="DELETE")
-                    print(f"replaced existing asset {name}")
-        upload = f"{api}/repos/{repo}/releases/{release_id}/assets?name={urllib.parse.quote(name)}"
-        with open(path, "rb") as f, call(upload, data=f.read(), method="POST", ctype="application/octet-stream") as r:
-            print(f"uploaded {name} -> {json.load(r).get('browser_download_url')}")
+        size = os.path.getsize(path)
+        def call(url, data=None, method=None, ctype=None):
+            headers = {"Authorization": f"token {tok}", "Accept": "application/vnd.github+json"}
+            if ctype and data is not None:
+                headers["Content-Type"] = ctype
+            req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            with urllib.request.urlopen(req) as r:
+                body = r.read()
+            return json.loads(body) if body else None
+        def upload(asset_name):
+            url = f"{upload_base}?name={urllib.parse.quote(asset_name)}"
+            with open(path, "rb") as f:
+                out = call(url, data=f.read(), method="POST", ctype="application/octet-stream")
+            if not out.get("id") or out.get("size") != size:
+                raise SystemExit(f"::error::upload verification failed for {asset_name}: {out.get('message', out)}")
+            return out["id"]
+        assets = call(f"{api}/repos/{repo}/releases/{rid}/assets")
+        existing = {a["name"]: a["id"] for a in assets}
+        if name in existing:
+            tmp = f"{name}.uploading-{os.environ.get('GITHUB_RUN_ID', 'x')}"
+            new_id = upload(tmp)
+            call(f"{api}/repos/{repo}/releases/assets/{existing[name]}", method="DELETE")
+            call(f"{api}/repos/{repo}/releases/assets/{new_id}",
+                 data=json.dumps({"name": name}).encode(), method="PATCH", ctype="application/json")
+        else:
+            upload(name)
+        final = {a["name"]: a["size"] for a in call(f"{api}/repos/{repo}/releases/{rid}/assets")}
+        if name not in final or final[name] != size:
+            raise SystemExit(f"::error::post-upload check failed for {name}")
+        print(f"published asset {name} ({size} bytes)")
         PY
         ASSET="Snapmaker_Orca-Linux-flatpak_${TAG}_${{ matrix.variant.arch }}.flatpak"
         cp "${{ steps.find_bundle.outputs.path }}" "/tmp/$ASSET"
         python3 /tmp/publish_asset.py "/tmp/$ASSET" "$ASSET"
+
+  # Undrafts the release only after every build job in this run succeeded; any
+  # failed or cancelled platform leaves the release a private draft.
+  publish_release:
+    name: Publish release (undraft after all platforms succeeded)
+    needs: [publish_preflight, build_all, flatpak]
+    if: >-
+      ${{ !cancelled() && inputs.publish && github.event_name == 'workflow_dispatch'
+          && needs.publish_preflight.result == 'success'
+          && needs.build_all.result == 'success'
+          && needs.flatpak.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Undraft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.publish_preflight.outputs.release-id }}
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          set -euo pipefail
+          API="${GITHUB_API_URL:-https://api.github.com}"
+          HTTP=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" \
+            -d '{"draft":false}' \
+            "$API/repos/$REPO/releases/$RELEASE_ID")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::unexpected HTTP $HTTP undrafting release $RELEASE_ID"
+            exit 1
+          fi
+          echo "Release published: https://github.com/$REPO/releases/tag/$TAG"
