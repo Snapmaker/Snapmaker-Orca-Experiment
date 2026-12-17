@@ -4,6 +4,7 @@
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <nlohmann/json.hpp>
@@ -12,6 +13,7 @@
 #include <cctype>
 #include <condition_variable>
 #include <exception>
+#include <functional>
 #include <utility>
 
 #ifdef _WIN32
@@ -126,6 +128,7 @@ struct McpHttpServer::Impl
     net::io_context         ioc{1};
     tcp::acceptor           acceptor{ioc};
     std::condition_variable workers_cv;
+    std::function<void()>   start_accept;
 };
 
 McpHttpServer::McpHttpServer(std::string token, Handler handler)
@@ -190,30 +193,31 @@ bool McpHttpServer::start(int port, std::string& err, bool& address_in_use)
     m_stopping.store(false);
     m_running.store(true);
 
-    m_accept_thread = std::thread([this]() {
-        while (!m_stopping.load()) {
-            beast::error_code ec;
-            tcp::socket       sock{m_impl->ioc};
-            m_impl->acceptor.accept(sock, ec);
+    m_impl->start_accept = [this]() {
+        m_impl->acceptor.async_accept([this](beast::error_code ec, tcp::socket sock) {
             if (ec) {
-                if (m_stopping.load())
-                    break;
-                continue;
+                if (!m_stopping.load() && ec != net::error::operation_aborted)
+                    m_impl->start_accept();
+                return;
             }
+            if (m_stopping.load())
+                return;
 #ifdef _WIN32
             SetHandleInformation(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(sock.native_handle())), HANDLE_FLAG_INHERIT, 0);
 #endif
+            bool accept_connection = true;
             {
                 std::lock_guard<std::mutex> lock(m_workers_mutex);
                 if (m_active_workers >= kMaxConnections || m_stopping.load()) {
                     beast::error_code close_ec;
                     sock.close(close_ec);
-                    continue;
+                    accept_connection = false;
+                } else {
+                    ++m_active_workers;
                 }
-                ++m_active_workers;
             }
-
-            std::thread([this, sock = std::move(sock)]() mutable {
+            if (accept_connection) {
+                std::thread([this, sock = std::move(sock)]() mutable {
                 struct WorkerGuard
                 {
                     McpHttpServer* self;
@@ -322,9 +326,14 @@ bool McpHttpServer::start(int port, std::string& err, bool& address_in_use)
                     beast::error_code sec;
                     stream.socket().shutdown(tcp::socket::shutdown_both, sec);
                 } catch (const std::exception&) {}
-            }).detach();
-        }
-    });
+                }).detach();
+            }
+            if (!m_stopping.load())
+                m_impl->start_accept();
+        });
+    };
+    m_impl->start_accept();
+    m_accept_thread = std::thread([this]() { m_impl->ioc.run(); });
 
     return true;
 }
@@ -333,10 +342,17 @@ void McpHttpServer::stop()
 {
     m_stopping.store(true);
     m_running.store(false);
-    beast::error_code ec;
-    m_impl->acceptor.close(ec);
-    if (m_accept_thread.joinable())
+    if (m_accept_thread.joinable()) {
+        net::post(m_impl->ioc, [this]() {
+            beast::error_code ec;
+            m_impl->acceptor.close(ec);
+        });
         m_accept_thread.join();
+    } else {
+        beast::error_code ec;
+        m_impl->acceptor.close(ec);
+    }
+    m_impl->start_accept = nullptr;
 
     std::unique_lock<std::mutex> lock(m_workers_mutex);
     m_impl->workers_cv.wait_for(lock, std::chrono::seconds(2), [&] { return m_active_workers == 0; });

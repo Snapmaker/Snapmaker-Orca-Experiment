@@ -35522,10 +35522,6 @@
      "advice" : "Subdivide all mix layers (Color Mixing group; warnings call it Subdivide Mix Layer): keep it off when Z accuracy matters; subdivision produced 0.04 mm layers that printed poorly. Gradients still subdivide automatically."
     },
     {
-     "key" : "mixed_filament_height_lower_bound",
-     "advice" : "Local-Z minimum sublayer height (default 0.06 mm in this build): the floor for subdivided color-mix layers. Avoid very thin values; 0.04 mm sublayers printed poorly in a recorded case."
-    },
-    {
      "key" : "min_layer_height",
      "advice" : "Printer-level floor for variable layer height (U1 profiles: 0.04 mm with the 0.2 nozzle, 0.08 mm with the 0.4 nozzle); check it when real layers come out thinner than the set layer height."
     }
@@ -39128,8 +39124,8 @@
      "advice" : "Shown as Subdivide all mix layers (Process > Multimaterial > Color Mixing). The corpus turns it off when mixed layers show breaks; gradient regions still subdivide automatically in this build."
     },
     {
-     "key" : "mixed_filament_height_lower_bound",
-     "advice" : "Minimum sublayer height for subdivided mixes (default 0.06 mm). Do not let it drop to 0.04 mm; layers that thin printed badly in the recorded case."
+     "key" : "min_layer_height",
+     "advice" : "Printer-level minimum sublayer height floor for subdivided mixes (largest nozzle min_layer_height). Do not let it drop to 0.04 mm; layers that thin printed badly in the recorded case."
     },
     {
      "key" : "layer_height",
