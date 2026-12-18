@@ -25,22 +25,37 @@ jobs:
     name: Upload Debug Symbols to Sentry
     runs-on: ${{ inputs.os }}
     steps:
+      - name: "[Sentry] Check credentials"
+        id: creds
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          if [ -n "$SENTRY_AUTH_TOKEN" ] && [ -n "$SENTRY_ORG" ] && [ -n "$SENTRY_PROJECT" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Sentry secrets are not configured; skipping debug symbol upload"
+          fi
+
       # ==================== Windows ====================
       - name: "[Windows] Install sentry-cli via choco"
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && steps.creds.outputs.configured == 'true'
         shell: pwsh
         run: |
           choco install sentry-cli -y -y 2>&1 | Out-Null
 
       - name: "[Windows] Download PDB artifact"
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && steps.creds.outputs.configured == 'true'
         uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.pdb-artifact-name }}
           path: ./symbols
 
       - name: "[Windows] Extract PDB archive"
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && steps.creds.outputs.configured == 'true'
         shell: pwsh
         run: |
           $archive = Get-ChildItem -Path ./symbols -Filter "*.7z" -File | Select-Object -First 1
@@ -60,7 +75,7 @@ jobs:
           }
 
       - name: "[Windows] Upload PDB to Sentry (sentry-cli)"
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && steps.creds.outputs.configured == 'true'
         shell: pwsh
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -91,7 +106,7 @@ jobs:
 
       # ==================== macOS ====================
       - name: "[macOS] Install sentry-cli"
-        if: inputs.os == 'macos-15'
+        if: inputs.os == 'macos-15' && steps.creds.outputs.configured == 'true'
         run: |
           # Try multiple installation methods for reliability
           # Method 1: Official install script (most reliable)
@@ -124,14 +139,14 @@ jobs:
           fi
 
       - name: "[macOS] Download dSYM artifact"
-        if: inputs.os == 'macos-15'
+        if: inputs.os == 'macos-15' && steps.creds.outputs.configured == 'true'
         uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.dsym-artifact-name }}
           path: ./symbols
 
       - name: "[macOS] Upload dSYM to Sentry (sentry-cli)"
-        if: inputs.os == 'macos-15'
+        if: inputs.os == 'macos-15' && steps.creds.outputs.configured == 'true'
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_LOG_LEVEL: debug
