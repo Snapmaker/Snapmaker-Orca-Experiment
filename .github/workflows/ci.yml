@@ -1,8 +1,6 @@
 name: Release branch CI
 
 on:
-  pull_request:
-    branches: [release_2.5.0]
   push:
     branches: ['tmp_*-*']
   workflow_call:

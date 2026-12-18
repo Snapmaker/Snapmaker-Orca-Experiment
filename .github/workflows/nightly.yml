@@ -1,0 +1,99 @@
+name: CI and Nightly Build
+
+on:
+  pull_request:
+    branches: [release_2.5.0]
+  push:
+    branches: [release_2.5.0]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a nightly pre-release from release_2.5.0
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: ${{ matrix.os }}
+      nightly: true
+
+  verify:
+    name: Verify release contents
+    needs: build
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/packaging
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          merge-multiple: true
+          path: dist
+      - id: verify
+        run: |
+          version=$(python3 scripts/packaging/prepare_nightly.py dist)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          (cd dist && sha256sum -c SHA256SUMS)
+          cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish nightly pre-release
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' &&
+      github.ref == 'refs/heads/release_2.5.0'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: checksums
+          path: dist
+      - name: Verify the downloaded files
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Create pre-release at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          tag="v${VERSION}-nightly.$(date -u +%Y%m%d).${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" dist/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Snapmaker Orca $VERSION Nightly (${GITHUB_SHA:0:8})" \
+            --notes "Experimental build of $GITHUB_REF_NAME at $GITHUB_SHA. The macOS DMG is not notarized. Verify downloads with SHA256SUMS. [Build log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." \
+            >> "$GITHUB_STEP_SUMMARY"

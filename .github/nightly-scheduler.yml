@@ -1,0 +1,28 @@
+# Install as .github/workflows/nightly.yml on the default branch.
+name: CI and Nightly Build
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # 04:17 China Standard Time (UTC+8)
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a nightly pre-release from release_2.5.0
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    if: github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Start the workflow on the release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+        run: |
+          gh workflow run nightly.yml --repo "$GITHUB_REPOSITORY" \
+            --ref release_2.5.0 -f publish="$PUBLISH"

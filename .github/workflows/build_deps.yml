@@ -16,6 +16,8 @@ on:
       arch:
         required: false
         type: string
+      nightly:
+        type: boolean
       build-deps-only:
         required: false
         type: boolean
@@ -42,7 +44,7 @@ jobs:
           path: ${{ inputs.cache-path }}
           key: ${{ inputs.cache-key }}
 
-      - uses: lukka/get-cmake@latest
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
           cmakeVersion: "~3.28.0"  # use most recent 3.28.x version
 
@@ -132,11 +134,11 @@ jobs:
         run: |
             mkdir -p ${{ github.workspace }}/deps/build
             mkdir -p ${{ github.workspace }}/deps/build/destdir
-            sudo ./build_linux.sh -ur
+            ./build_linux.sh -ur
             sudo chown $USER -R ./
-            ./build_linux.sh -dr
-            cd deps/build
-            tar -czvf OrcaSlicer_dep_ubuntu_$(date +"%Y%m%d").tar.gz destdir
+            ./build_linux.sh -dr -1
+            # Cache a single file as in test-linux.yml. Archiving the raw tree can time out.
+            tar --zstd -cf deps-destdir.tar.zst -C deps/build destdir
 
 
       # Upload Artifacts (commented out to reduce artifact storage usage)
@@ -166,9 +168,12 @@ jobs:
   build_orca:
     name: Build Snapmaker_Orca
     needs: [build_deps]
-    if: ${{ !cancelled() && (inputs.valid-cache == true && needs.build_deps.result == 'skipped') || (inputs.valid-cache != true && success()) }}
+    if: >-
+      !cancelled() && !inputs.build-deps-only &&
+      (needs.build_deps.result == 'success' || (inputs.valid-cache && needs.build_deps.result == 'skipped'))
     uses: ./.github/workflows/build_orca.yml
     with:
+      nightly: ${{ inputs.nightly }}
       cache-key: ${{ inputs.cache-key }}
       cache-path: ${{ inputs.cache-path }}
       os: ${{ inputs.os }}
@@ -178,7 +183,7 @@ jobs:
   upload_symbols:
     name: Upload Debug Symbols to Sentry
     needs: [build_orca]
-    if: ${{ !cancelled() && needs.build_orca.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.nightly && needs.build_orca.result == 'success' }}
     uses: ./.github/workflows/sentry_cli.yml
     with:
       os: ${{ inputs.os }}
