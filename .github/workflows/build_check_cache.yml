@@ -11,6 +11,8 @@ on:
         type: string
       nightly:
         type: boolean
+      force-build:
+        type: boolean
       build-deps-only:
         required: false
         type: boolean
@@ -21,32 +23,26 @@ jobs:
     runs-on: ${{ inputs.os }}
     outputs:
       cache-key: ${{ steps.set_outputs.outputs.cache-key }}
-      cache-path: ${{ steps.set_outputs.outputs.cache-path }}
       valid-cache: ${{ steps.cache_deps.outputs.cache-hit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          lfs: 'true'
-          submodules: recursive
+          persist-credentials: false
+          sparse-checkout: deps
 
-      - name: set outputs
+      - name: Compute dependency cache key
         id: set_outputs
         shell: bash
         run: |
-          case "$RUNNER_OS" in
-            Windows) path=deps/build/OrcaSlicer_dep ;;
-            macOS) path=deps/build ;;
-            Linux) path=deps-destdir.tar.zst ;;
-          esac
-          echo "cache-key=${{ inputs.os }}-deps-v2-${{ hashFiles('deps/**', 'build_linux.sh', 'build_release_macos.sh', 'build_release_vs2022.bat') }}" >> "$GITHUB_OUTPUT"
-          echo "cache-path=$path" >> "$GITHUB_OUTPUT"
+          echo "cache-key=${{ inputs.os }}-deps-v3-${{ hashFiles('deps/**', 'build_linux.sh', 'build_release_macos.sh', 'build_release_vs2022.bat') }}" >> "$GITHUB_OUTPUT"
 
-      - name: load cache
+      - name: Check for a dependency archive
+        if: ${{ !inputs.force-build && !inputs.build-deps-only }}
         id: cache_deps
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
-          path: ${{ steps.set_outputs.outputs.cache-path }}
+          path: deps.tar.zst
           key: ${{ steps.set_outputs.outputs.cache-key }}
           lookup-only: true
 
@@ -56,7 +52,6 @@ jobs:
     uses: ./.github/workflows/build_deps.yml
     with:
       cache-key: ${{ needs.check_cache.outputs.cache-key }}
-      cache-path: ${{ needs.check_cache.outputs.cache-path }}
       valid-cache: ${{ needs.check_cache.outputs.valid-cache == 'true' }}
       nightly: ${{ inputs.nightly }}
       os: ${{ inputs.os }}

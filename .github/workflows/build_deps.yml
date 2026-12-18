@@ -4,9 +4,6 @@ on:
       cache-key:
         required: true
         type: string
-      cache-path:
-        required: true
-        type: string
       valid-cache:
         required: true
         type: boolean
@@ -27,8 +24,6 @@ jobs:
     name: Build Deps
     if: inputs.build-deps-only || inputs.valid-cache != true
     runs-on: ${{ inputs.os }}
-    env:
-      date:
     steps:
 
       # Setup the environment
@@ -37,12 +32,7 @@ jobs:
         with:
           lfs: 'true'
           submodules: recursive
-
-      - name: load cached deps
-        uses: actions/cache@v4
-        with:
-          path: ${{ inputs.cache-path }}
-          key: ${{ inputs.cache-key }}
+          persist-credentials: false
 
       - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
@@ -52,28 +42,13 @@ jobs:
         if: inputs.os == 'windows-2022'
         uses: microsoft/setup-msbuild@v2
 
-      - name: Get the date on Ubuntu and macOS
-        if: inputs.os != 'windows-2022'
-        run: echo "date=$(date +'%Y%m%d')" >> $GITHUB_ENV
-        shell: bash
-
-      - name: Get the date on Windows
-        if: inputs.os == 'windows-2022'
-        run: echo "date=$(Get-Date -Format 'yyyyMMdd')" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-        shell: pwsh
-
-
-      # Build Dependencies
       - name: Build on Windows
         if: inputs.os == 'windows-2022'
         working-directory: ${{ github.workspace }}
         run: |
-            choco install strawberryperl
+            choco install strawberryperl -y
             .\build_release_vs2022.bat deps
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            .\build_release_vs2022.bat pack
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            cd ${{ github.workspace }}/deps/build
 
       - name: Free disk space mac
         if: inputs.os == 'macos-15'
@@ -107,12 +82,7 @@ jobs:
             # unlink, not uninstall: brewed curl loads libzstd via opt/zstd, which uninstall deletes
             brew unlink zstd
             ./build_release_macos.sh -dx -a universal -t 10.15 -1
-            for arch in arm64 x86_64; do
-                (cd "${{ github.workspace }}/deps/build/${arch}" && \
-                find . -mindepth 1 -maxdepth 1 ! -name 'OrcaSlicer_dep' -exec rm -rf {} +)
-            done
             brew link zstd
-
 
       - name: Install Ubuntu Build Dependencies
         if: inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04'
@@ -135,35 +105,35 @@ jobs:
             mkdir -p ${{ github.workspace }}/deps/build
             mkdir -p ${{ github.workspace }}/deps/build/destdir
             ./build_linux.sh -ur
-            sudo chown $USER -R ./
             ./build_linux.sh -dr -1
-            # Cache a single file as in test-linux.yml. Archiving the raw tree can time out.
-            tar --zstd -cf deps-destdir.tar.zst -C deps/build destdir
 
+      - name: Pack installed dependencies
+        shell: bash
+        working-directory: deps/build
+        run: |
+          case "$RUNNER_OS" in
+            Linux) paths=(destdir) ;;
+            macOS) paths=(arm64/OrcaSlicer_dep x86_64/OrcaSlicer_dep) ;;
+            Windows) paths=(OrcaSlicer_dep) ;;
+          esac
+          cmake -E tar cf ../../deps.tar.zst --zstd -- "${paths[@]}"
 
-      # Upload Artifacts (commented out to reduce artifact storage usage)
-      # - name: Upload Mac ${{ inputs.arch }} artifacts
-      #   if: inputs.os == 'macos-15'
-      #   uses: actions/upload-artifact@v4
-      #   with:
-      #     name: OrcaSlicer_dep_mac_${{ env.date }}
-      #     path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep*.tar.gz
+      # A cache save can be skipped or evicted. Use a run artifact for the cold build.
+      - name: Pass dependencies to the application job
+        if: ${{ !inputs.build-deps-only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: deps-${{ inputs.os }}
+          path: deps.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
-      # - name: Upload Windows artifacts
-      #   if: inputs.os == 'windows-latest'
-      #   uses: actions/upload-artifact@v4
-      #   with:
-      #     name: OrcaSlicer_dep_win64_${{ env.date }}
-      #     path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep*.zip
-
-      # - name: Upload Ubuntu artifacts
-      #   if: ${{ ! env.ACT && inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04' }}
-      #   env:
-      #     ubuntu-ver: ${{ (inputs.os == 'ubuntu-20.04' && '2004') || (inputs.os == 'ubuntu-24.04' && '2404') || '' }}
-      #   uses: actions/upload-artifact@v4
-      #   with:
-      #     name: OrcaSlicer_dep_ubuntu_${{ env.ubuntu-ver }}_${{ env.date }}
-      #     path: ${{ github.workspace }}/deps/build/OrcaSlicer_dep_ubuntu_*.tar.gz
+      - name: Cache dependencies for later runs
+        uses: actions/cache/save@v4
+        with:
+          path: deps.tar.zst
+          key: ${{ inputs.cache-key }}
 
   build_orca:
     name: Build Snapmaker_Orca
@@ -175,7 +145,7 @@ jobs:
     with:
       nightly: ${{ inputs.nightly }}
       cache-key: ${{ inputs.cache-key }}
-      cache-path: ${{ inputs.cache-path }}
+      valid-cache: ${{ inputs.valid-cache }}
       os: ${{ inputs.os }}
       arch: ${{ inputs.arch }}
     secrets: inherit

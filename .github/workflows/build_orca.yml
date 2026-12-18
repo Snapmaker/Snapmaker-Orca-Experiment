@@ -6,9 +6,9 @@ on:
         cache-key:
           required: true
           type: string
-        cache-path:
+        valid-cache:
           required: true
-          type: string
+          type: boolean
         os:
           required: true
           type: string
@@ -25,11 +25,7 @@ jobs:
     name: Build Snapmaker_Orca
     runs-on: ${{ inputs.os }}
     outputs:
-      release: ${{ steps.set_release.outputs.release || steps.set_release_win.outputs.release }}
-    env:
-      date:
-      ver:
-      ver_pure:
+      release: ${{ steps.version.outputs.release }}
 
     steps:
       - name: Checkout
@@ -37,20 +33,32 @@ jobs:
         with:
           lfs: 'true'
           submodules: recursive
+          persist-credentials: false
 
-      - name: load cached deps
-        uses: actions/cache@v4
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
-          path: ${{ inputs.cache-path }}
+          cmakeVersion: "~3.28.0"  # use most recent 3.28.x version
+
+      - name: Restore dependencies from cache
+        if: inputs.valid-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps.tar.zst
           key: ${{ inputs.cache-key }}
           fail-on-cache-miss: true
 
-      - name: Extract Linux dependencies
-        if: runner.os == 'Linux'
+      - name: Download freshly built dependencies
+        if: ${{ !inputs.valid-cache }}
+        uses: actions/download-artifact@v4
+        with:
+          name: deps-${{ inputs.os }}
+
+      - name: Extract installed dependencies
+        shell: bash
         run: |
           mkdir -p deps/build
-          tar --zstd -xf deps-destdir.tar.zst -C deps/build
-          rm deps-destdir.tar.zst
+          cmake -E chdir deps/build cmake -E tar xf ../../deps.tar.zst
+          rm deps.tar.zst
 
       - name: Validate SnapLog production key
         if: >-
@@ -70,61 +78,14 @@ jobs:
             echo "::error::Missing SnapLog key: ${missing[*]}"
             exit 1
           fi
-      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
-        with:
-          cmakeVersion: "~3.28.0"  # use most recent 3.28.x version
-          
-      - name: Get the version and date on Ubuntu and macOS
-        if: inputs.os != 'windows-2022'
-        run: |
-          ver_pure=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
-          if [[ "${{ github.event_name }}" == "pull_request" && "${{ inputs.nightly }}" != "true" ]]; then
-            ver="PR-${{ github.event.number }}"
-          else
-            ver=V$ver_pure
-          fi
-          echo "ver=$ver" >> $GITHUB_ENV
-          echo "ver_pure=$ver_pure" >> $GITHUB_ENV
-          echo "date=$(date +'%Y%m%d')" >> $GITHUB_ENV
+
+      - name: Read package version
+        id: version
         shell: bash
-
-      - name: Get the version and date on Windows
-        if: inputs.os == 'windows-2022'
         run: |
-          $date = Get-Date -Format 'yyyyMMdd'
-          $ref = "${{ github.ref }}"
-          $eventName = "${{ github.event_name }}"
-          $prNumber = "${{ github.event.number }}"
-
-          if ($eventName -eq 'pull_request' -and '${{ inputs.nightly }}' -ne 'true') {
-              $ver = "PR" + $prNumber
-          } else {
-              $versionContent = Get-Content version.inc -Raw
-              if ($versionContent -match 'set\(Snapmaker_VERSION "(.*?)"\)') {
-                  $ver = $matches[1]
-              }
-              $ver = "V$ver"
-          }
-
-          echo "ver=$ver" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-          echo "date=$date" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-          echo "date: ${{ env.date }} version: ${{ env.ver }}"
-        shell: pwsh
-
-      - name: Set release output (non-Windows)
-        id: set_release
-        if: inputs.os != 'windows-2022'
-        run: |
-          echo "release=$ver" >> $GITHUB_OUTPUT
-        shell: bash
-
-      - name: Set release output (Windows)
-        id: set_release_win
-        if: inputs.os == 'windows-2022'
-        run: |
-          $release = $env:ver
-          Write-Output ("release=$release") | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
-        shell: pwsh
+          version=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
+          echo "ver=V$version" >> "$GITHUB_ENV"
+          echo "release=V$version" >> "$GITHUB_OUTPUT"
 
 #   Mac
       - name: Install tools mac
@@ -335,14 +296,14 @@ jobs:
           fi
 
       - name: Upload artifacts mac
-        if: inputs.nightly == false && inputs.os == 'macos-15'
+        if: inputs.os == 'macos-15' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_Mac_universal_${{ env.ver }}
           path: ${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
 
       - name: Upload Snapmaker_Orca_profile_validator DMG mac
-        if: inputs.nightly == false && inputs.os == 'macos-15'
+        if: inputs.os == 'macos-15' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_profile_validator_Mac_universal_DMG_${{ env.ver }}
@@ -350,7 +311,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload dSYM artifacts mac
-        if: inputs.nightly == false && inputs.os == 'macos-15'
+        if: inputs.os == 'macos-15' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: dSYM_Mac_${{ env.ver }}
@@ -366,7 +327,7 @@ jobs:
         if: inputs.os == 'windows-2022'
         run: |
           dir "C:/Program Files (x86)/Windows Kits/10/Include"
-          choco install nsis
+          choco install nsis -y
 
       - name: Build slicer Win
         if: inputs.os == 'windows-2022'
@@ -390,34 +351,34 @@ jobs:
         run: '"C:/Program Files/7-Zip/7z.exe" a -tzip Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip ${{ github.workspace }}/build/Snapmaker_Orca'
 
       - name: Pack PDB
-        if: inputs.nightly == false && inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         working-directory: ${{ github.workspace }}/build/src/Release
         shell: cmd
         run: '"C:/Program Files/7-Zip/7z.exe" a -m0=lzma2 -mx9 Debug_PDB_${{ env.ver }}_for_developers_only.7z  *.pdb'
 
       - name: Upload artifacts Win zip
-        if: inputs.nightly == false && inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_Windows_${{ env.ver }}_portable
           path: ${{ github.workspace }}/build/Snapmaker_Orca
 
       - name: Upload artifacts Win installer
-        if: inputs.nightly == false && inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_Windows_${{ env.ver }}
           path: ${{ github.workspace }}/build/Snapmaker_Orca*.exe
 
       - name: Upload artifacts Win PDB
-        if: inputs.nightly == false && inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: PDB
           path: ${{ github.workspace }}/build/src/Release/Debug_PDB_${{ env.ver }}_for_developers_only.7z
 
       - name: Upload Snapmaker_Orca_profile_validator Win
-        if: inputs.nightly == false && inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_profile_validator_Windows_${{ env.ver }}
@@ -456,7 +417,7 @@ jobs:
           SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
         run: |
           ORCA_REQUIRE_APPIMAGE=1 ./build_linux.sh -isr -j 2
-          mv -n ./build/Snapmaker_Orca_Linux_V${{ env.ver_pure }}.AppImage ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
+          mv -n ./build/Snapmaker_Orca_Linux_${{ env.ver }}.AppImage ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
           chmod +x ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
 
       - name: Upload artifacts Ubuntu
