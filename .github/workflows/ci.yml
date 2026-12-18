@@ -1,0 +1,30 @@
+name: Release branch CI
+
+on:
+  push:
+    branches: ['tmp_*-*']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Packaging, CMake and watcher tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check widget dependencies
+        run: python3 scripts/check_widgets_deps.py
+      - name: Test packaging and pinned submodule handling
+        run: |
+          python3 -m unittest discover -v -s tests/packaging
+          python3 -m unittest discover -v -s tests/cmake
+      - name: Build and run standalone C++ tests
+        run: |
+          cmake -S tests/macos -B build/watcher-tests
+          cmake --build build/watcher-tests --parallel 2
+          ctest --test-dir build/watcher-tests --output-on-failure --no-tests=error
