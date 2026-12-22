@@ -461,10 +461,26 @@ pack_appimage() {
     cp -fL "$u1c_library" "$PACKAGE_DIR/bin/lib3mf_engine.so"
     chmod +x "$PACKAGE_DIR/bin/${APP_CMD}"
 
+    local bundled_python_dir="${BIN_PATH%/*}/python"
+    if [[ ! -d "${bundled_python_dir}/lib/python3.12/encodings" ]]; then
+        echo -e "${RED}Missing bundled Python runtime: ${bundled_python_dir}${NC}" >&2
+        return 1
+    fi
+    cp -a "$bundled_python_dir" "$PACKAGE_DIR/bin/python"
+
+    local bundled_uv_bin="${BIN_PATH%/*}/tools/uv/uv"
+    if [[ ! -x "${bundled_uv_bin}" ]]; then
+        echo -e "${RED}Missing bundled uv executable: ${bundled_uv_bin}${NC}" >&2
+        return 1
+    fi
+    mkdir -p "$PACKAGE_DIR/bin/tools/uv"
+    cp -fL "$bundled_uv_bin" "$PACKAGE_DIR/bin/tools/uv/uv"
+    chmod +x "$PACKAGE_DIR/bin/tools/uv/uv"
+
     cat > "$PACKAGE_DIR/${APP_CMD}" <<EOF
 #!/bin/bash
 DIR=\$(readlink -f "\$0" | xargs dirname)
-export LD_LIBRARY_PATH="\$DIR/bin:\$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="\$DIR/bin/python/lib:\$DIR/bin:\$LD_LIBRARY_PATH"
 export LC_ALL=C
 
 if [ "\$XDG_SESSION_TYPE" = "wayland" ] && [ "\$ZINK_DISABLE_OVERRIDE" != "1" ]; then
