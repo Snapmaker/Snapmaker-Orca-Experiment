@@ -1,0 +1,149 @@
+name: CI and Nightly Build
+run-name: Build ${{ github.head_ref || github.ref_name }} · ${{ github.event_name }} · ${{ github.sha }}
+
+on:
+  pull_request:
+  push:
+    branches-ignore: ['tmp_*-*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Request approval for a pre-release on the configured publication branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  tests:
+    if: github.event_name == 'pull_request' || (startsWith(github.ref, 'refs/heads/') && !github.event.deleted)
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - windows-2022
+          # Both hosts build the same universal DMG. Keep runner labels on a closed list.
+          - ${{ vars.NIGHTLY_MACOS_RUNNER == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: ${{ matrix.os }}
+      nightly: true
+
+  verify:
+    name: Verify release contents
+    needs: build
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/packaging
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          merge-multiple: true
+          path: dist
+      - id: verify
+        run: |
+          version=$(python3 scripts/packaging/prepare_nightly.py dist)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          (cd dist && sha256sum -c SHA256SUMS)
+          cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  policy:
+    name: Check publication safeguards
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' &&
+      startsWith(github.ref, 'refs/heads/') && !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require PR approval and an existing environment with independent reviewers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_BRANCH: ${{ vars.NIGHTLY_PUBLISH_BRANCH }}
+        run: |
+          # Check before referencing the environment. GitHub can create an unprotected one automatically.
+          if [[ -z "$PUBLISH_BRANCH" || "$GITHUB_REF_NAME" != "$PUBLISH_BRANCH" ]]; then
+            echo "::error::Publication is disabled for this branch."
+            exit 1
+          fi
+          encoded=$(jq -rn --arg branch "$GITHUB_REF_NAME" '$branch | @uri')
+          gh api "repos/$GITHUB_REPOSITORY/rules/branches/$encoded" |
+            jq -e 'any(.[]; .type == "pull_request" and .parameters.required_approving_review_count >= 1)' ||
+            { echo "::error::An active branch ruleset must require at least one PR approval."; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/environments/nightly-release" |
+            jq -e 'any(.protection_rules[]; .type == "required_reviewers" and
+              .prevent_self_review == true and (.reviewers | length) > 0)' ||
+            { echo "::error::Configure nightly-release with required reviewers and prevent self-review."; exit 1; }
+
+  publish:
+    name: Publish nightly pre-release
+    needs: [verify, policy]
+    environment: nightly-release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Require a fresh approval from someone other than the requester
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Approval history is scoped to a run ID and can include previous attempts.
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo "::error::Start a new manual run to request a new approval."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[]; .state == "approved" and .user.type == "User" and
+              (.user.id | tostring) != env.GITHUB_ACTOR_ID and
+              any(.environments[]; .name == "nightly-release"))' ||
+            { echo "::error::An independent reviewer must approve this nightly-release deployment."; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: checksums
+          path: dist
+      - name: Verify the downloaded files
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Create pre-release at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          tag="v${VERSION}-nightly.$(date -u +%Y%m%d).${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" dist/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Snapmaker Orca $VERSION Nightly (${GITHUB_SHA:0:8})" \
+            --notes "Experimental build of $GITHUB_REF_NAME at $GITHUB_SHA. The macOS DMG is not notarized. Verify downloads with SHA256SUMS. [Build log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." \
+            >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,30 @@
+name: Schedule nightly builds
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # 04:17 China Standard Time (UTC+8)
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(vars.NIGHTLY_BRANCHES || format('[{0}]', toJSON(github.event.repository.default_branch))) }}
+    steps:
+      - name: Dispatch a build without publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          git check-ref-format "refs/heads/$BRANCH"
+          encoded=$(jq -rn --arg branch "$BRANCH" '$branch | @uri')
+          gh api "repos/$GITHUB_REPOSITORY/branches/$encoded" --silent
+          gh workflow run nightly.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f publish=false
