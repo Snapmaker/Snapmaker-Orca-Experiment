@@ -1,12 +1,14 @@
 on:
     workflow_call:
       inputs:
+        nightly:
+          type: boolean
         cache-key:
           required: true
           type: string
-        cache-path:
+        valid-cache:
           required: true
-          type: string
+          type: boolean
         os:
           required: true
           type: string
@@ -23,11 +25,7 @@ jobs:
     name: Build Snapmaker_Orca
     runs-on: ${{ inputs.os }}
     outputs:
-      release: ${{ steps.set_release.outputs.release || steps.set_release_win.outputs.release }}
-    env:
-      date:
-      ver:
-      ver_pure:
+      release: ${{ steps.version.outputs.release }}
 
     steps:
       - name: Checkout
@@ -35,17 +33,36 @@ jobs:
         with:
           lfs: 'true'
           submodules: recursive
+          persist-credentials: false
 
-      - name: load cached deps
-        uses: actions/cache@v4
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
-          path: ${{ inputs.cache-path }}
+          cmakeVersion: "~3.28.0"  # use most recent 3.28.x version
+
+      - name: Restore dependencies from cache
+        if: inputs.valid-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps.tar.zst
           key: ${{ inputs.cache-key }}
           fail-on-cache-miss: true
 
+      - name: Download freshly built dependencies
+        if: ${{ !inputs.valid-cache }}
+        uses: actions/download-artifact@v4
+        with:
+          name: deps-${{ inputs.os }}
+
+      - name: Extract installed dependencies
+        shell: bash
+        run: |
+          mkdir -p deps/build
+          cmake -E chdir deps/build cmake -E tar xf ../../deps.tar.zst
+          rm deps.tar.zst
+
       - name: Validate SnapLog production key
         if: >-
-          github.event_name != 'pull_request' &&
+          !inputs.nightly && github.event_name != 'pull_request' &&
           (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release_'))
         shell: bash
         env:
@@ -61,65 +78,18 @@ jobs:
             echo "::error::Missing SnapLog key: ${missing[*]}"
             exit 1
           fi
-      - uses: lukka/get-cmake@latest
-        with:
-          cmakeVersion: "~3.28.0"  # use most recent 3.28.x version
-          
-      - name: Get the version and date on Ubuntu and macOS
-        if: inputs.os != 'windows-2022'
-        run: |
-          ver_pure=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            ver="PR-${{ github.event.number }}"
-          else
-            ver=V$ver_pure
-          fi
-          echo "ver=$ver" >> $GITHUB_ENV
-          echo "ver_pure=$ver_pure" >> $GITHUB_ENV
-          echo "date=$(date +'%Y%m%d')" >> $GITHUB_ENV
+
+      - name: Read package version
+        id: version
         shell: bash
-
-      - name: Get the version and date on Windows
-        if: inputs.os == 'windows-2022'
         run: |
-          $date = Get-Date -Format 'yyyyMMdd'
-          $ref = "${{ github.ref }}"
-          $eventName = "${{ github.event_name }}"
-          $prNumber = "${{ github.event.number }}"
-
-          if ($eventName -eq 'pull_request') {
-              $ver = "PR" + $prNumber
-          } else {
-              $versionContent = Get-Content version.inc -Raw
-              if ($versionContent -match 'set\(Snapmaker_VERSION "(.*?)"\)') {
-                  $ver = $matches[1]
-              }
-              $ver = "V$ver"
-          }
-
-          echo "ver=$ver" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-          echo "date=$date" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-          echo "date: ${{ env.date }} version: ${{ env.ver }}"
-        shell: pwsh
-
-      - name: Set release output (non-Windows)
-        id: set_release
-        if: inputs.os != 'windows-2022'
-        run: |
-          echo "release=$ver" >> $GITHUB_OUTPUT
-        shell: bash
-
-      - name: Set release output (Windows)
-        id: set_release_win
-        if: inputs.os == 'windows-2022'
-        run: |
-          $release = $env:ver
-          Write-Output ("release=$release") | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
-        shell: pwsh
+          version=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
+          echo "ver=V$version" >> "$GITHUB_ENV"
+          echo "release=V$version" >> "$GITHUB_OUTPUT"
 
 #   Mac
       - name: Install tools mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         run: |
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
@@ -129,7 +99,7 @@ jobs:
           mkdir -p ${{ github.workspace }}/deps/build
 
       - name: Free disk space
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         run: |
           df -h
           XCODE_DEV="$(xcode-select -p)"
@@ -149,7 +119,7 @@ jobs:
           df -h
 
       - name: Build slicer mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         working-directory: ${{ github.workspace }}
         env:
           SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
@@ -160,7 +130,7 @@ jobs:
       # macOS runners currently drop (actions/runner-images#14924). Blocking outbound
       # UDP/443 makes stapler fall back to plain HTTPS over TCP. Remove once fixed upstream.
       - name: Block UDP 443 to work around stapler Error 68 (actions/runner-images#14924)
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS' && !inputs.nightly
         run: |
           echo "block return out quick proto udp from any to any port 443" | sudo pfctl -f -
           sudo pfctl -E
@@ -169,7 +139,7 @@ jobs:
       # bundle exists. hdiutil writes its scratch image on this same volume.
       # Keep build/universal (app, profile validator, dSYM) for signing, DMG and upload.
       - name: Free disk space before DMG packaging
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
@@ -254,7 +224,7 @@ jobs:
 
  # Thanks to RaySajuuk, it's working now
       - name: Sign app and notary
-        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release_') || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15'
+        if: runner.os == 'macOS' && !inputs.nightly && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release_') || github.ref == 'refs/heads/2.3.0-final')
         working-directory: ${{ github.workspace }}
         env:
           BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
@@ -307,7 +277,7 @@ jobs:
           fi
 
       - name: Create DMG without notary
-        if: github.ref != 'refs/heads/main' && inputs.os == 'macos-15' && github.ref != 'refs/heads/2.3.0-final' && !startsWith(github.ref, 'refs/heads/release_')
+        if: runner.os == 'macOS' && (inputs.nightly || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/2.3.0-final' && !startsWith(github.ref, 'refs/heads/release_')))
         working-directory: ${{ github.workspace }}
         run: |
           mkdir -p ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg
@@ -326,14 +296,14 @@ jobs:
           fi
 
       - name: Upload artifacts mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_Mac_universal_${{ env.ver }}
           path: ${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
 
       - name: Upload Snapmaker_Orca_profile_validator DMG mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_profile_validator_Mac_universal_DMG_${{ env.ver }}
@@ -341,48 +311,12 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload dSYM artifacts mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: dSYM_Mac_${{ env.ver }}
           path: ${{ github.workspace }}/build/universal/Snapmaker_Orca/dSYM
           if-no-files-found: warn
-
-      - name: Deploy Mac release
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
-          asset_name: Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
-          asset_content_type: application/octet-stream
-          max_releases: 1 # optional, if there are more releases than this matching the asset_name, the oldest ones are going to be deleted
-
-      - name: Check if profile validator DMG exists
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15'
-        id: check_dmg
-        working-directory: ${{ github.workspace }}
-        run: |
-          if [ -f "Snapmaker_Orca_profile_validator_Mac_universal_${{ env.ver }}.dmg" ]; then
-            echo "exists=true" >> $GITHUB_OUTPUT
-            echo "DMG file found, will deploy"
-          else
-            echo "exists=false" >> $GITHUB_OUTPUT
-            echo "DMG file not found, skipping deployment"
-          fi
-        shell: bash
-
-      - name: Deploy Mac Snapmaker_Orca_profile_validator DMG release
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'macos-15' && steps.check_dmg.outputs.exists == 'true'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/Snapmaker_Orca_profile_validator_Mac_universal_${{ env.ver }}.dmg
-          asset_name: Snapmaker_Orca_profile_validator_Mac_universal_nightly.dmg
-          asset_content_type: application/octet-stream
-          max_releases: 1
 
 # Windows
       - name: setup MSVC
@@ -393,7 +327,7 @@ jobs:
         if: inputs.os == 'windows-2022'
         run: |
           dir "C:/Program Files (x86)/Windows Kits/10/Include"
-          choco install nsis
+          choco install nsis -y
 
       - name: Build slicer Win
         if: inputs.os == 'windows-2022'
@@ -417,71 +351,38 @@ jobs:
         run: '"C:/Program Files/7-Zip/7z.exe" a -tzip Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip ${{ github.workspace }}/build/Snapmaker_Orca'
 
       - name: Pack PDB
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         working-directory: ${{ github.workspace }}/build/src/Release
         shell: cmd
         run: '"C:/Program Files/7-Zip/7z.exe" a -m0=lzma2 -mx9 Debug_PDB_${{ env.ver }}_for_developers_only.7z  *.pdb'
 
       - name: Upload artifacts Win zip
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_Windows_${{ env.ver }}_portable
           path: ${{ github.workspace }}/build/Snapmaker_Orca
 
       - name: Upload artifacts Win installer
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_Windows_${{ env.ver }}
           path: ${{ github.workspace }}/build/Snapmaker_Orca*.exe
 
       - name: Upload artifacts Win PDB
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: PDB
           path: ${{ github.workspace }}/build/src/Release/Debug_PDB_${{ env.ver }}_for_developers_only.7z
 
       - name: Upload Snapmaker_Orca_profile_validator Win
-        if: inputs.os == 'windows-2022'
+        if: inputs.os == 'windows-2022' && !inputs.nightly
         uses: actions/upload-artifact@v4
         with:
           name: Snapmaker_Orca_profile_validator_Windows_${{ env.ver }}
           path: ${{ github.workspace }}/build/src/Release/Snapmaker_Orca_profile_validator.exe
-
-      - name: Deploy Windows release portable
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'windows-2022'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/build/Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip
-          asset_name: Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip
-          asset_content_type: application/x-zip-compressed
-          max_releases: 1
-
-      - name: Deploy Windows release installer
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'windows-2022'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/build/Snapmaker_Orca_Windows_Installer_${{ env.ver }}.exe
-          asset_name: Snapmaker_Orca_Windows_Installer_${{ env.ver }}.exe
-          asset_content_type: application/x-msdownload
-          max_releases: 1
-
-      - name: Deploy Windows Snapmaker_Orca_profile_validator release
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'windows-2022'
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ${{ github.workspace }}/build/src/Release/Snapmaker_Orca_profile_validator.exe
-          asset_name: Snapmaker_Orca_profile_validator_Windows_nightly.exe
-          asset_content_type: application/x-msdownload
-          max_releases: 1
 
 # Ubuntu
       - name: Install dependencies
@@ -501,7 +402,7 @@ jobs:
       - name: Install dependencies from build_linux.sh
         if: inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04'
         shell: bash
-        run: sudo ./build_linux.sh -ur
+        run: ./build_linux.sh -ur
 
       - name: Fix permissions
         if: inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04'
@@ -515,12 +416,12 @@ jobs:
           ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
           SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
         run: |
-          ./build_linux.sh -isr
-          mv -n ./build/Snapmaker_Orca_Linux_V${{ env.ver_pure }}.AppImage ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
+          ORCA_REQUIRE_APPIMAGE=1 ./build_linux.sh -isr -j 2
+          mv -n ./build/Snapmaker_Orca_Linux_${{ env.ver }}.AppImage ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
           chmod +x ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
 
       - name: Upload artifacts Ubuntu
-        if: ${{ ! env.ACT && inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04' }}
+        if: ${{ !inputs.nightly && ((!env.ACT && inputs.os == 'ubuntu-20.04') || inputs.os == 'ubuntu-24.04') }}
         env:
           ubuntu-ver: ${{ (inputs.os == 'ubuntu-20.04' && '2004') || (inputs.os == 'ubuntu-24.04' && '2404') || '' }}
           ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
@@ -530,7 +431,7 @@ jobs:
           path: './build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage'
 
       - name: Upload Snapmaker_Orca_profile_validator Ubuntu
-        if: ${{ ! env.ACT && inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04' }}
+        if: ${{ !inputs.nightly && ((!env.ACT && inputs.os == 'ubuntu-20.04') || inputs.os == 'ubuntu-24.04') }}
         env:
           ubuntu-ver: ${{ (inputs.os == 'ubuntu-20.04' && '2004') || (inputs.os == 'ubuntu-24.04' && '2404') || '' }}
         uses: actions/upload-artifact@v4
@@ -538,37 +439,39 @@ jobs:
           name: Snapmaker_Orca_profile_validator_Linux_ubuntu_${{ env.ubuntu-ver }}_${{ env.ver }}
           path: './build/src/Release/Snapmaker_Orca_profile_validator'
 
-      - name: Deploy Ubuntu release
-        if: ${{ ! env.ACT && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && (inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04') }}
-        env:
-          ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
-        uses: WebFreak001/deploy-nightly@v3.2.0
-        with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
-          asset_name: Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}_Beta.AppImage
-          asset_content_type: application/octet-stream
-          max_releases: 1 # optional, if there are more releases than this matching the asset_name, the oldest ones are going to be deleted
-      - name: Deploy Ubuntu release
-        if: ${{ ! env.ACT && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && inputs.os == 'ubuntu-24.04' }}
-        uses: rickstaa/action-create-tag@v1
-        with:
-          tag: "nightly-builds"
-          tag_exists_error: false
-          force_push_tag: true
-          message: "nightly-builds"
+      - name: Verify and collect nightly packages
+        if: inputs.nightly
+        shell: bash
+        run: |
+          mkdir nightly
+          case "$RUNNER_OS" in
+            Linux)
+              image="build/Snapmaker_Orca_Linux_AppImage_Ubuntu2404_${ver}.AppImage"
+              "$image" --appimage-extract >/dev/null
+              test -x squashfs-root/AppRun
+              test -x squashfs-root/bin/snapmaker-orca
+              mv "$image" nightly/
+              ;;
+            macOS)
+              dmg="Snapmaker_Orca_Mac_universal_${ver}.dmg"
+              lipo "build/universal/Snapmaker_Orca/Snapmaker Orca.app/Contents/MacOS/Snapmaker_Orca" -verify_arch arm64 x86_64
+              hdiutil verify "$dmg"
+              mv "$dmg" nightly/
+              ;;
+            Windows)
+              test -s build/Snapmaker_Orca/snapmaker-orca.exe
+              portable="build/Snapmaker_Orca_Windows_${ver}_portable.zip"
+              7z t "$portable"
+              mv "$portable" "build/Snapmaker_Orca_Windows_Installer_${ver}.exe" nightly/
+              ;;
+          esac
 
-      - name: Deploy Ubuntu Snapmaker_Orca_profile_validator release
-        if: ${{ ! env.ACT && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final') && (inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04') }}
-        env:
-          ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
-        uses: WebFreak001/deploy-nightly@v3.2.0
+      - name: Upload verified nightly packages
+        if: inputs.nightly
+        uses: actions/upload-artifact@v4
         with:
-          upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-          release_id: 169912305
-          asset_path: ./build/src/Release/Snapmaker_Orca_profile_validator
-          asset_name: Snapmaker_Orca_profile_validator_Linux${{ env.ubuntu-ver-str }}_nightly
-          asset_content_type: application/octet-stream
-          max_releases: 1
-
+          name: nightly-${{ runner.os }}
+          path: nightly/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
