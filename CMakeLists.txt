@@ -97,6 +97,7 @@ if(NOT SNAPMAKER_APP_VARIANT STREQUAL "")
     set(SLIC3R_APP_CMD "snapmaker-orca-${_variant_slug}")
     set(SNAPMAKER_CONTROL_CLI_PREFIX "snapmaker_control_${_variant_slug_under}")
     set(SNAPMAKER_MACOS_BUNDLE_ID "com.snapmaker.snapmaker-orca-${_variant_slug}")
+    set(SNAPMAKER_MACOS_URL_TYPES_PLIST "")
     set(SNAPMAKER_WATCHER_LABEL "com.snapmaker.orca-monitor-${_variant_slug}")
     set(SNAPMAKER_WATCHER_NAME "${SLIC3R_APP_NAME} Monitor")
     set(SNAPMAKER_IS_VARIANT_BUILD 1)
@@ -110,6 +111,18 @@ else()
     set(SLIC3R_APP_CMD "snapmaker-orca")
     set(SNAPMAKER_CONTROL_CLI_PREFIX "snapmaker_control")
     set(SNAPMAKER_MACOS_BUNDLE_ID "com.snapmaker.snapmaker-orca")
+    set(SNAPMAKER_MACOS_URL_TYPES_PLIST [=[  <key>CFBundleURLTypes</key>
+    <array>
+      <dict>
+        <key>CFBundleURLName</key>
+        <string>Snapmaker Orca Downloads</string>
+        <key>CFBundleURLSchemes</key>
+        <array>
+          <string>snapmaker-orca</string>
+		  <string>Snapmaker_Orca</string>
+        </array>
+      </dict>
+    </array>]=])
     set(SNAPMAKER_WATCHER_LABEL "com.snapmaker.orca-monitor")
     set(SNAPMAKER_WATCHER_NAME "Snapmaker Orca Monitor")
     set(SLIC3R_APP_FULL_NAME "${SLIC3R_APP_NAME}")
@@ -384,7 +397,7 @@ if (APPLE)
     if (CMAKE_MACOSX_BUNDLE)
         set(CMAKE_INSTALL_RPATH @executable_path/../Frameworks)
     endif()
-    SET(CMAKE_XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.snapmaker.snapmaker-orca")
+    SET(CMAKE_XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${SNAPMAKER_MACOS_BUNDLE_ID}")
 
     message(STATUS "Orca: IS_CROSS_COMPILE: ${IS_CROSS_COMPILE}")
 endif ()
@@ -1240,7 +1253,7 @@ if (WIN32)
     install (PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION ".")
 elseif (SLIC3R_FHS)
     # CMAKE_INSTALL_FULL_DATAROOTDIR: read-only architecture-independent data root (share)
-    set(SLIC3R_FHS_RESOURCES "${CMAKE_INSTALL_FULL_DATAROOTDIR}/Snapmaker_Orca")
+    set(SLIC3R_FHS_RESOURCES "${CMAKE_INSTALL_FULL_DATAROOTDIR}/${SLIC3R_APP_KEY}")
     install(DIRECTORY ${SLIC3R_RESOURCES_DIR}/ DESTINATION ${SLIC3R_FHS_RESOURCES}
         PATTERN "*/udev" EXCLUDE
         PATTERN "snapmaker_control_linux_*" PERMISSIONS OWNER_READ OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
@@ -1254,16 +1267,36 @@ elseif (SLIC3R_FHS)
             install(PROGRAMS "${ORCA_BUNDLED_UV_EXECUTABLE}" DESTINATION "${SLIC3R_FHS_RESOURCES}/tools/uv" RENAME "${ORCA_BUNDLED_UV_FILENAME}")
         endif()
     endif()
-    install(FILES src/dev-utils/platform/unix/Snapmaker_Orca.desktop DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications)
+    if(SNAPMAKER_IS_VARIANT_BUILD)
+        file(READ "${CMAKE_SOURCE_DIR}/src/dev-utils/platform/unix/Snapmaker_Orca.desktop" _snapmaker_desktop_content)
+        string(REPLACE "Name=Snapmaker Orca" "Name=${SLIC3R_APP_NAME}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        string(REPLACE "Icon=Snapmaker_Orca" "Icon=${SLIC3R_APP_KEY}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        string(REPLACE "Exec=snapmaker-orca" "Exec=${SLIC3R_APP_CMD}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        string(REPLACE "StartupWMClass=snapmaker-orca" "StartupWMClass=${SLIC3R_APP_CMD}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/${SLIC3R_APP_KEY}.desktop" "${_snapmaker_desktop_content}")
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${SLIC3R_APP_KEY}.desktop" DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications)
+    else()
+        install(FILES src/dev-utils/platform/unix/Snapmaker_Orca.desktop DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications)
+    endif()
     foreach(SIZE 32 128 192)
         install(FILES ${SLIC3R_RESOURCES_DIR}/images/Snapmaker_Orca_${SIZE}px.png
-            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/${SIZE}x${SIZE}/apps RENAME Snapmaker_Orca.png
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/${SIZE}x${SIZE}/apps RENAME ${SLIC3R_APP_KEY}.png
         )
     endforeach()
 elseif (CMAKE_MACOSX_BUNDLE)
     # install(DIRECTORY "${SLIC3R_RESOURCES_DIR}/" DESTINATION "${CMAKE_INSTALL_PREFIX}/Snapmaker Orca.app/Contents/resources")
 else ()
-    install(FILES src/dev-utils/platform/unix/Snapmaker_Orca.desktop DESTINATION ${CMAKE_INSTALL_PREFIX}/resources/applications)
+    if(SNAPMAKER_IS_VARIANT_BUILD)
+        file(READ "${CMAKE_SOURCE_DIR}/src/dev-utils/platform/unix/Snapmaker_Orca.desktop" _snapmaker_desktop_content)
+        string(REPLACE "Name=Snapmaker Orca" "Name=${SLIC3R_APP_NAME}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        string(REPLACE "Icon=Snapmaker_Orca" "Icon=${SLIC3R_APP_KEY}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        string(REPLACE "Exec=snapmaker-orca" "Exec=${SLIC3R_APP_CMD}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        string(REPLACE "StartupWMClass=snapmaker-orca" "StartupWMClass=${SLIC3R_APP_CMD}" _snapmaker_desktop_content "${_snapmaker_desktop_content}")
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/${SLIC3R_APP_KEY}.desktop" "${_snapmaker_desktop_content}")
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${SLIC3R_APP_KEY}.desktop" DESTINATION ${CMAKE_INSTALL_PREFIX}/resources/applications)
+    else()
+        install(FILES src/dev-utils/platform/unix/Snapmaker_Orca.desktop DESTINATION ${CMAKE_INSTALL_PREFIX}/resources/applications)
+    endif()
     install(DIRECTORY "${SLIC3R_RESOURCES_DIR}/" DESTINATION "${CMAKE_INSTALL_PREFIX}/resources")
     if(SLIC3R_GUI AND ORCA_BUNDLED_UV_EXECUTABLE)
         install(PROGRAMS "${ORCA_BUNDLED_UV_EXECUTABLE}" DESTINATION "${CMAKE_INSTALL_PREFIX}/resources/tools/uv" RENAME "${ORCA_BUNDLED_UV_FILENAME}")
@@ -1381,7 +1414,11 @@ set (CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
 set(CPACK_PACKAGE_EXECUTABLES "${SLIC3R_APP_CMD};${SLIC3R_APP_NAME}")
 set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
 
-set(CPACK_WIX_UPGRADE_GUID "058245e8-20e0-4a95-9ab7-1acfe17ad511")
+if(SNAPMAKER_IS_VARIANT_BUILD)
+    string(UUID CPACK_WIX_UPGRADE_GUID NAMESPACE 058245e8-20e0-4a95-9ab7-1acfe17ad511 NAME "${SLIC3R_APP_KEY}" TYPE SHA1)
+else()
+    set(CPACK_WIX_UPGRADE_GUID "058245e8-20e0-4a95-9ab7-1acfe17ad511")
+endif()
 set(CPACK_GENERATOR NSIS)
 set(CPACK_VERBATIM_VARIABLES ON)
 # Strip CPack "Install Options" page; shortcuts follow the start-menu checkbox only.

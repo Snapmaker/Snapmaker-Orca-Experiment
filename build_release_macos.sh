@@ -200,7 +200,7 @@ function build_slicer() {
                     -DBBL_RELEASE_TO_PUBLIC=1 \
                     -DORCA_TOOLS=ON \
                     ${ORCA_UPDATER_SIG_KEY:+-DORCA_UPDATER_SIG_KEY="$ORCA_UPDATER_SIG_KEY"} \
-                    ${SNAPMAKER_APP_VARIANT:+-DSNAPMAKER_APP_VARIANT="$SNAPMAKER_APP_VARIANT"} \
+                    -DSNAPMAKER_APP_VARIANT="${SNAPMAKER_APP_VARIANT:-}" \
                     -DCMAKE_PREFIX_PATH="$DEPS/usr/local" \
                     -DCMAKE_INSTALL_PREFIX="$PWD/Snapmaker_Orca" \
                     -DCMAKE_BUILD_TYPE="$BUILD_CONFIG" \

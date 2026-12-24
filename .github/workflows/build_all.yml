@@ -47,7 +47,7 @@ jobs:
     secrets: inherit
   flatpak:
     name: "Flatpak"
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build-deps-only }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.build-deps-only) && (inputs.app-variant == '' || inputs.app-variant == null) }}
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
       cancel-in-progress: false

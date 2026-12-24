@@ -30,18 +30,7 @@
 	<string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
 	<key>ATSApplicationFontsPath</key>
   	<string>fonts/</string>
-  <key>CFBundleURLTypes</key>
-    <array>
-      <dict>
-        <key>CFBundleURLName</key>
-        <string>Snapmaker Orca Downloads</string>
-        <key>CFBundleURLSchemes</key>
-        <array>
-          <string>snapmaker-orca</string>
-		  <string>Snapmaker_Orca</string>
-        </array>
-      </dict>
-    </array>
+${SNAPMAKER_MACOS_URL_TYPES_PLIST}
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

@@ -71,7 +71,17 @@ TEST_CASE("LegacyConfigMigration copies user presets and sanitizes conf", "[lega
         "  \"app\": {\n"
         "    \"language\": \"zh_CN\",\n"
         "    \"slicer_uuid\": \"11111111-2222-3333-4444-555555555555\",\n"
-        "    \"last_backup_path\": \"C:\\\\Temp\\\\backup\"\n"
+        "    \"last_backup_path\": \"C:\\\\Temp\\\\backup\",\n"
+        "    \"associate_3mf\": \"true\",\n"
+        "    \"associate_stl\": \"true\",\n"
+        "    \"associate_step\": \"true\",\n"
+        "    \"associate_gcode\": \"true\",\n"
+        "    \"mcp_port\": \"13639\",\n"
+        "    \"desktop_integration_app_path\": \"/home/u/.local/share/applications/Snapmaker_Orca.desktop\",\n"
+        "    \"desktop_integration_icon_slicer_path\": \"/home/u/.local/share/icons/Snapmaker_Orca.png\",\n"
+        "    \"desktop_integration_app_viewer_path\": \"/home/u/.local/share/applications/Snapmaker_OrcaGcodeViewer.desktop\",\n"
+        "    \"desktop_integration_icon_viewer_path\": \"/home/u/.local/share/icons/Snapmaker_Orca-gcodeviewer.png\",\n"
+        "    \"desktop_integration_URL_path\": \"/home/u/.local/share/applications/Snapmaker_OrcaURLProtocol-snapmaker-orca.desktop\"\n"
         "  },\n"
         "  \"models\": [{\"vendor\":\"Snapmaker\",\"model\":\"Snapmaker U1\",\"nozzle_diameter\":\"0.4\"}],\n"
         "  \"filaments\": [\"Generic PLA\"],\n"
@@ -105,8 +115,22 @@ TEST_CASE("LegacyConfigMigration copies user presets and sanitizes conf", "[lega
     // Verify sanitized JSON config.
     const auto migrated_conf = nlohmann::json::parse(read_text(target / "Snapmaker_Orca_MCP_Plugin.conf"));
     REQUIRE(migrated_conf["app"]["language"] == "zh_CN");
-    REQUIRE_FALSE(migrated_conf["app"].contains("slicer_uuid"));
-    REQUIRE_FALSE(migrated_conf["app"].contains("last_backup_path"));
+    for (const char* key : {
+             "slicer_uuid",
+             "last_backup_path",
+             "associate_3mf",
+             "associate_stl",
+             "associate_step",
+             "associate_gcode",
+             "mcp_port",
+             "desktop_integration_app_path",
+             "desktop_integration_icon_slicer_path",
+             "desktop_integration_app_viewer_path",
+             "desktop_integration_icon_viewer_path",
+             "desktop_integration_URL_path",
+         }) {
+        REQUIRE_FALSE(migrated_conf["app"].contains(key));
+    }
     REQUIRE(migrated_conf["filaments"][0] == "Generic PLA");
     REQUIRE(migrated_conf["presets"]["machine"] == "Snapmaker U1 (0.4 nozzle)");
     REQUIRE(migrated_conf["nozzle_volume_types"]["Snapmaker U1 (0.4 nozzle)"] == "Standard");

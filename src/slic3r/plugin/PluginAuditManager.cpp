@@ -601,6 +601,10 @@ std::vector<std::string> PluginAuditManager::default_denied_filenames()
         GCODEVIEWER_APP_KEY ".conf",
         SLIC3R_APP_KEY ".ini",
         GCODEVIEWER_APP_KEY ".ini",
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+        SLIC3R_LEGACY_APP_KEY ".conf",
+        SLIC3R_LEGACY_APP_KEY ".ini",
+#endif
         "orca_refresh_token.sec",
         ".install_state.json",
     };

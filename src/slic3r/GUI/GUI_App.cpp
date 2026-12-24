@@ -2449,7 +2449,7 @@ void GUI_App::init_app_config()
         m_last_config_version = app_config->orig_version();//parse_semver_from_ini(app_config->config_path());
     }
     else {
-#ifdef _WIN32
+#if defined(_WIN32) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         // update associate files from registry information
         if (is_associate_files(L"3mf")) {
             app_config->set("associate_3mf", "true");
@@ -2460,7 +2460,7 @@ void GUI_App::init_app_config()
         if (is_associate_files(L"step") && is_associate_files(L"stp")) {
             app_config->set("associate_step", "true");
         }
-#endif // _WIN32
+#endif // _WIN32 && !SNAPMAKER_IS_VARIANT_BUILD
     }
     MixedFilamentManager::set_auto_generate_enabled(app_config->get_bool("auto_generate_gradients"));
     set_logging_level(Slic3r::level_string_to_boost(app_config->get("log_severity_level")));
@@ -3038,7 +3038,7 @@ bool GUI_App::on_init_inner()
     profiler.mark("copy_older_config_if_needed");
 
     if (is_editor()) {
-#ifdef __WXMSW__
+#if defined(__WXMSW__) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         if (app_config->get("associate_3mf") == "true")
             associate_files(L"3mf");
         if (app_config->get("associate_stl") == "true")
@@ -3052,7 +3052,7 @@ bool GUI_App::on_init_inner()
 
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
-#endif // __WXMSW__
+#endif // __WXMSW__ && !SNAPMAKER_IS_VARIANT_BUILD
 
         preset_updater = new PresetUpdater();
         // filament_hot_bed_nozzles.json is copied here; FilamentHotBedNozzleRules reloads in load_current_presets() (startup, recreate_GUI, preset UI sync).
@@ -7363,7 +7363,7 @@ void GUI_App::open_preferences(size_t open_on_tab, const std::string& highlight_
 #endif
                 this->plater_->refresh_print();
         }
-#ifdef _WIN32
+#if defined(_WIN32) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         if (is_editor()) {
             if (app_config->get("associate_3mf") == "true")
                 associate_files(L"3mf");
@@ -7380,7 +7380,7 @@ void GUI_App::open_preferences(size_t open_on_tab, const std::string& highlight_
             if (app_config->get("associate_gcode") == "true")
                 associate_files(L"gcode");
         }
-#endif
+#endif // _WIN32 && !SNAPMAKER_IS_VARIANT_BUILD
     }
 
     if (!pending_language.empty()) {

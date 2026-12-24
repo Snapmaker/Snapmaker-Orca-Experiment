@@ -267,7 +267,11 @@ void AppConfig::set_defaults()
         set_bool("mcp_enabled", false);
 
     if (get("mcp_port").empty() || get("mcp_port") == "13629")
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+        set("mcp_port", "13640");
+#else
         set("mcp_port", "13639");
+#endif
 
     if (get("enable_ssl_for_mqtt").empty())
         set_bool("enable_ssl_for_mqtt", true);

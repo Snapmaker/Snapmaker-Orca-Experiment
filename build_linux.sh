@@ -281,9 +281,7 @@ if [[ -n "${BUILD_ORCA}" ]] ; then
     if [[ -n "${ORCA_UPDATER_SIG_KEY}" ]] ; then
         BUILD_ARGS+=(-DORCA_UPDATER_SIG_KEY="${ORCA_UPDATER_SIG_KEY}")
     fi
-    if [[ -n "${SNAPMAKER_APP_VARIANT:-}" ]] ; then
-        BUILD_ARGS+=(-DSNAPMAKER_APP_VARIANT="${SNAPMAKER_APP_VARIANT}")
-    fi
+    BUILD_ARGS+=(-DSNAPMAKER_APP_VARIANT="${SNAPMAKER_APP_VARIANT:-}")
 
     echo "Configuring Snapmaker_Orca..."
     set -x

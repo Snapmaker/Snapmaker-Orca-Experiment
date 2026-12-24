@@ -55,10 +55,25 @@ bool parse_and_sanitize_conf(const fs::path& src_path, nlohmann::json& out_json,
     }
 
     if (parsed.contains("app") && parsed["app"].is_object()) {
-        // Avoid sharing client UUID (media stream cli_id / X-BBL-Device-ID)
-        // and never hijack the official build's crash recovery backup prompt.
-        parsed["app"].erase("slicer_uuid");
-        parsed["app"].erase("last_backup_path");
+        // Avoid sharing client UUID (media stream cli_id / X-BBL-Device-ID),
+        // crash recovery backup prompts, Windows file associations, MCP port
+        // conflicts, or Linux desktop integration paths owned by the official app.
+        for (const char* key : {
+                 "slicer_uuid",
+                 "last_backup_path",
+                 "associate_3mf",
+                 "associate_stl",
+                 "associate_step",
+                 "associate_gcode",
+                 "mcp_port",
+                 "desktop_integration_app_path",
+                 "desktop_integration_icon_slicer_path",
+                 "desktop_integration_app_viewer_path",
+                 "desktop_integration_icon_viewer_path",
+                 "desktop_integration_URL_path",
+             }) {
+            parsed["app"].erase(key);
+        }
     }
 
     out_json = std::move(parsed);

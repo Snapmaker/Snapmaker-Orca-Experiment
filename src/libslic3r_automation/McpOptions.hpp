@@ -1,12 +1,22 @@
 #pragma once
 
+#if defined(__has_include)
+#if __has_include("common_func/AppIdentity.hpp")
+#include "common_func/AppIdentity.hpp"
+#endif
+#endif
+
 #include <exception>
 #include <string>
 #include <vector>
 
 namespace Slic3r { namespace Automation {
 
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+inline constexpr int         kDefaultPort   = 13640;
+#else
 inline constexpr int         kDefaultPort   = 13639;
+#endif
 inline constexpr const char* kModernVersion = "2026-07-28";
 inline constexpr const char* kServerName    = "snapmaker-orca";
 inline constexpr const char* kServerTitle   = "Snapmaker Orca";

@@ -552,20 +552,19 @@ EOF
     APPIMAGE_RUNTIME_ABS="$(cd .. && pwd)/$(basename "$APPIMAGE_RUNTIME_CACHE")"
 
     echo -e "${BLUE}Running appimagetool ...${NC}"
-    local TOOL_ARGS=(--runtime-file "$APPIMAGE_RUNTIME_ABS" .)
+    rm -f "${APPIMAGE_NAME}"
+    local TOOL_ARGS=(--runtime-file "$APPIMAGE_RUNTIME_ABS" . "${APPIMAGE_NAME}")
     if [[ "$APPIMAGETOOL_USE_EXTRACT" == true ]]; then
         "$APPIMAGETOOL_ABS" --appimage-extract-and-run "${TOOL_ARGS[@]}"
     else
         "$APPIMAGETOOL_ABS" "${TOOL_ARGS[@]}"
     fi
 
-    local GENERATED="${APP_KEY}-${ARCH}.AppImage"
-    if [[ ! -f "$GENERATED" ]]; then
-        echo -e "${RED}appimagetool did not produce $GENERATED${NC}"
+    if [[ ! -f "${APPIMAGE_NAME}" ]]; then
+        echo -e "${RED}appimagetool did not produce ${APPIMAGE_NAME}${NC}"
         popd >/dev/null
         exit 1
     fi
-    mv -f "$GENERATED" "${APPIMAGE_NAME}"
     chmod +x "${APPIMAGE_NAME}"
     popd >/dev/null
 

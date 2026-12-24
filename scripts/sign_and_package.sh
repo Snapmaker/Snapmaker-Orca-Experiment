@@ -429,7 +429,7 @@ xattr -cr "$DMG_CONTENT_DIR/$APP_NAME_EX.app" 2>/dev/null || {
 }
 ln -sfn /Applications "$DMG_CONTENT_DIR/Applications"
 
-DMG_VOLNAME="Snapmaker_Orca"
+DMG_VOLNAME="${DMG_KEY}"
 FINAL_DMG_PATH="$BUILD_DIR/$DMG_NAME"
 rm -f "$FINAL_DMG_PATH"
 

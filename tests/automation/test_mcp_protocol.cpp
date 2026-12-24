@@ -492,7 +492,11 @@ TEST_CASE("McpToken, McpPaths, and McpHttpServer security gates", "[automation][
 
 TEST_CASE("McpSetup and bridge_headers helpers", "[automation][McpSetup]")
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    REQUIRE(kDefaultPort == 13640);
+#else
     REQUIRE(kDefaultPort == 13639);
+#endif
     REQUIRE(endpoint_port(0, "") == kDefaultPort);
     REQUIRE(endpoint_port(0, "14000") == 14000);
     REQUIRE(endpoint_port(15000, "14000") == 15000);
