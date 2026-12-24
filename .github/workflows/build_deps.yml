@@ -1,6 +1,15 @@
 on:
   workflow_call:
     inputs:
+      source-branch:
+        required: true
+        type: string
+      source-sha:
+        required: true
+        type: string
+      build-date:
+        required: true
+        type: string
       cache-key:
         required: true
         type: string
@@ -35,8 +44,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.source-sha }}
           lfs: 'true'
           submodules: recursive
+          persist-credentials: false
 
       - name: load cached deps
         if: ${{ !inputs.force-build && !inputs.valid-cache }}
@@ -45,9 +56,25 @@ jobs:
           path: ${{ inputs.cache-path }}
           key: ${{ inputs.cache-key }}
 
-      - uses: lukka/get-cmake@latest
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
           cmakeVersion: "~3.28.0"  # use most recent 3.28.x version
+
+      # CMake's single OpenCV download has hit HTTP 429 late in both Linux and macOS builds.
+      - name: Prefetch pinned OpenCV archive
+        if: hashFiles('deps/OpenCV/OpenCV.cmake') != ''
+        shell: bash
+        run: |
+          recipe=deps/OpenCV/OpenCV.cmake
+          url=$(awk '$1 == "URL" { sub(/\r$/, "", $2); print $2; exit }' "$recipe")
+          # Other source layouts are handled by the branch's own CMake recipe.
+          [[ "$url" =~ ^https://github[.]com/opencv/opencv/archive/refs/tags/[0-9.]+[.]tar[.]gz$ ]] || exit 0
+          digest=$(awk '$1 == "URL_HASH" { sub(/^SHA256=/, "", $2); sub(/\r$/, "", $2); print $2; exit }' "$recipe")
+          archive="deps/DL_CACHE/OpenCV/${url##*/}"
+          curl --fail --location --retry 5 --retry-delay 30 --retry-max-time 300 \
+            --create-dirs --output "$archive" "$url"
+          actual=$(cmake -E sha256sum "$archive" | cut -d ' ' -f1)
+          [[ "$actual" == "$digest" ]] || { echo "::error::OpenCV archive checksum mismatch"; exit 1; }
 
       - name: setup dev on Windows
         if: inputs.os == 'windows-2022'
@@ -69,7 +96,7 @@ jobs:
         if: inputs.os == 'windows-2022'
         working-directory: ${{ github.workspace }}
         run: |
-            choco install strawberryperl
+            choco install strawberryperl -y
             .\build_release_vs2022.bat deps
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             .\build_release_vs2022.bat pack
@@ -77,7 +104,7 @@ jobs:
             cd ${{ github.workspace }}/deps/build
 
       - name: Free disk space mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         run: |
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
@@ -100,7 +127,7 @@ jobs:
           df -h
 
       - name: Build on Mac ${{ inputs.arch }}
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         working-directory: ${{ github.workspace }}
         run: |
             brew install automake texinfo libtool
@@ -160,7 +187,7 @@ jobs:
 
       # Upload Artifacts (commented out to reduce artifact storage usage)
       # - name: Upload Mac ${{ inputs.arch }} artifacts
-      #   if: inputs.os == 'macos-15'
+      #   if: runner.os == 'macOS'
       #   uses: actions/upload-artifact@v4
       #   with:
       #     name: OrcaSlicer_dep_mac_${{ env.date }}
@@ -190,6 +217,9 @@ jobs:
       (needs.build_deps.result == 'success' || (inputs.valid-cache && needs.build_deps.result == 'skipped'))
     uses: ./.github/workflows/build_orca.yml
     with:
+      source-branch: ${{ inputs.source-branch }}
+      source-sha: ${{ inputs.source-sha }}
+      build-date: ${{ inputs.build-date }}
       cache-key: ${{ inputs.cache-key }}
       cache-path: ${{ inputs.cache-path }}
       os: ${{ inputs.os }}

@@ -1,6 +1,25 @@
 name: Build all
+run-name: Experiment · ${{ github.base_ref || github.ref_name }} · ${{ github.event_name }}
 
 on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_call:
+    outputs:
+      sha:
+        value: ${{ jobs.checks.outputs.sha }}
+      date:
+        value: ${{ jobs.checks.outputs.date }}
+      version:
+        value: ${{ jobs.verify.outputs.version }}
+      digest:
+        value: ${{ jobs.verify.outputs.digest }}
+    inputs:
+      source-branch:
+        description: Feature branch selected by the scheduler or release workflow
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       build-deps-only:
@@ -16,52 +35,52 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-  
+  group: experiment-build-${{ github.event_name }}-${{ github.ref }}-${{ inputs.source-branch }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
   checks:
-    name: Check package names
-    if: github.ref_type == 'branch' && github.ref != 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/packaging
-            tests/packaging
-      - run: python3 -m unittest discover -s tests/packaging
-      - if: ${{ !inputs.build-deps-only }}
-        run: python3 scripts/packaging/prepare_packages.py --github-env
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.ref_type == 'branch' && !github.event.deleted &&
+       (github.event_name == 'push' || github.ref != 'refs/heads/main' || inputs.source-branch != ''))
+    uses: ./.github/workflows/ci.yml
+    with:
+      source-branch: ${{ inputs.source-branch || '' }}
 
   build_all:
     needs: checks
+    # main and temporary pushes run quick CI only. Keep manual test branches usable.
+    if: >-
+      needs.checks.outputs.branch != 'main' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(needs.checks.outputs.branch, 'feature_'))
     name: Build All
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Deprecate 20.04appimage
-          # - os: ubuntu-20.04
           - os: ubuntu-24.04
           - os: windows-2022
-          # macOS 15 Sequoia (Darwin 24.x). Do not use macos-latest; pin the image.
-          - os: macos-15
-            arch: arm64
+          - os: ${{ vars.NIGHTLY_MACOS_RUNNER == 'macos-15-intel' && 'macos-15-intel' || 'macos-15' }}
+            arch: universal
     uses: ./.github/workflows/build_check_cache.yml
     with:
       os: ${{ matrix.os }}
       arch: ${{ matrix.arch }}
+      source-branch: ${{ needs.checks.outputs.branch }}
+      source-sha: ${{ needs.checks.outputs.sha }}
+      build-date: ${{ needs.checks.outputs.date }}
       build-deps-only: ${{ inputs.build-deps-only || false }}
-      force-build: ${{ inputs.force-build && !inputs.build-deps-only }}
+      force-build: ${{ inputs.force-build && !inputs.build-deps-only || false }}
+
   flatpak:
     name: "Flatpak"
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build-deps-only }}
+    if: >-
+      !inputs.build-deps-only && needs.checks.outputs.branch != 'main' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(needs.checks.outputs.branch, 'feature_'))
     needs: checks
     concurrency:
-      group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
+      group: flatpak-${{ matrix.variant.arch }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.source-branch }}
       cancel-in-progress: false
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
@@ -85,6 +104,9 @@ jobs:
             jobs: 2
     runs-on: ${{ matrix.variant.runner }}
     env:
+      SOURCE_BRANCH: ${{ needs.checks.outputs.branch }}
+      SOURCE_SHA: ${{ needs.checks.outputs.sha }}
+      BUILD_DATE: ${{ needs.checks.outputs.date }}
       # Passed into orca_deps / Snapmaker_Orca flatpak modules (see deps/CMakeLists.txt FLATPAK NPROC cap).
       FLATPAK_BUILDER_N_JOBS: ${{ matrix.variant.jobs }}
     steps:
@@ -93,6 +115,7 @@ jobs:
         rm -rf /usr/local/lib/android/* /usr/share/dotnet/* /opt/ghc1/* "/usr/local/share/boost1/*"
     - uses: actions/checkout@v5
       with:
+        ref: ${{ needs.checks.outputs.sha }}
         submodules: recursive
         persist-credentials: false
     - name: "Stage connect bundle"
@@ -109,7 +132,9 @@ jobs:
           --resources-dir resources
     - name: Read package names
       shell: bash
-      run: python3 scripts/packaging/prepare_packages.py --github-env >> "$GITHUB_ENV"
+      run: |
+        python3 scripts/packaging/prepare_packages.py --github-env \
+          --branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" --date "$BUILD_DATE" >> "$GITHUB_ENV"
     - uses: flathub-infra/flatpak-github-actions/flatpak-builder@933e9e8ca36e85046ebca8e211f0785c6becac40
       with:
         bundle: ${{ env[matrix.variant.artifact] }}.flatpak
@@ -131,28 +156,48 @@ jobs:
   verify:
     name: Verify six application packages
     needs: [checks, build_all, flatpak]
-    if: ${{ !cancelled() && needs.checks.result == 'success' && !inputs.build-deps-only }}
+    if: >-
+      !cancelled() && needs.checks.result == 'success' && !inputs.build-deps-only &&
+      (needs.build_all.result != 'skipped' || needs.flatpak.result != 'skipped')
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.sums.outputs.version }}
+      digest: ${{ steps.sums.outputs.digest }}
+    env:
+      SOURCE_BRANCH: ${{ needs.checks.outputs.branch }}
+      SOURCE_SHA: ${{ needs.checks.outputs.sha }}
+      BUILD_DATE: ${{ needs.checks.outputs.date }}
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.checks.outputs.sha }}
           persist-credentials: false
           sparse-checkout: scripts/packaging
       - uses: actions/download-artifact@v8
         with:
-          pattern: 'Snapmaker_Orca_Experiment_{Windows,Mac,Linux}_*'
+          pattern: Snapmaker_Orca_Experiment_${{ needs.checks.outputs.feature || '*' }}_{Windows,Mac,Linux}_*
           merge-multiple: true
           skip-decompress: true
           path: dist
       - id: sums
         run: |
-          python3 scripts/packaging/prepare_packages.py dist ${{ (needs.build_all.result != 'success' || needs.flatpak.result != 'success') && '--allow-partial' || '' }}
+          version=$(python3 scripts/packaging/prepare_packages.py dist \
+            --branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" --date "$BUILD_DATE" \
+            ${{ (needs.build_all.result != 'success' || needs.flatpak.result != 'success') && '--allow-partial' || '' }})
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "count=$(wc -l < dist/SHA256SUMS)" >> "$GITHUB_OUTPUT"
           (cd dist && sha256sum -c SHA256SUMS)
-          cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Source: $SOURCE_BRANCH at $SOURCE_SHA"
+            echo '```'
+            cat dist/SHA256SUMS
+            (cd dist && sha256sum SHA256SUMS)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.sums.outputs.count == '6' && 'checksums' || 'checksums-partial' }}
+          name: ${{ steps.sums.outputs.count == '6' && 'checksums' || 'checksums-partial' }}${{ inputs.source-branch && format('-{0}', inputs.source-branch) || '' }}
           path: dist/SHA256SUMS
           if-no-files-found: error
       - name: Fail verification if any package is missing

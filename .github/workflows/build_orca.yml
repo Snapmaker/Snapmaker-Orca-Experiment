@@ -1,6 +1,15 @@
 on:
     workflow_call:
       inputs:
+        source-branch:
+          required: true
+          type: string
+        source-sha:
+          required: true
+          type: string
+        build-date:
+          required: true
+          type: string
         force-build:
           type: boolean
         cache-key:
@@ -20,11 +29,15 @@ jobs:
   build_orca:
     name: Build Snapmaker_Orca
     runs-on: ${{ inputs.os }}
+    env:
+      # Matrix builds dispatched from main share one run's artifact namespace.
+      AUX_SUFFIX: ${{ github.ref == 'refs/heads/main' && format('-{0}', inputs.source-branch) || '' }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.source-sha }}
           lfs: 'true'
           submodules: recursive
           persist-credentials: false
@@ -37,7 +50,7 @@ jobs:
           key: ${{ inputs.cache-key }}
           fail-on-cache-miss: true
 
-      - uses: lukka/get-cmake@latest
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
           cmakeVersion: "~3.28.0"  # use most recent 3.28.x version
           
@@ -55,16 +68,21 @@ jobs:
           cmake -E tar xf "$GITHUB_WORKSPACE/deps.tar.zst"
           rm "$GITHUB_WORKSPACE/deps.tar.zst"
 
-      - name: Read package version
+      - name: Read package names
         shell: bash
+        env:
+          SOURCE_BRANCH: ${{ inputs.source-branch }}
+          SOURCE_SHA: ${{ inputs.source-sha }}
+          BUILD_DATE: ${{ inputs.build-date }}
         run: |
           python=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
-          "$python" scripts/packaging/prepare_packages.py --github-env >> "$GITHUB_ENV"
+          "$python" scripts/packaging/prepare_packages.py --github-env \
+            --branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" --date "$BUILD_DATE" >> "$GITHUB_ENV"
 
 #   Mac
       - name: Install tools mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         run: |
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
@@ -74,7 +92,7 @@ jobs:
           mkdir -p ${{ github.workspace }}/deps/build
 
       - name: Free disk space
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         run: |
           df -h
           XCODE_DEV="$(xcode-select -p)"
@@ -94,7 +112,7 @@ jobs:
           df -h
 
       - name: Build slicer mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         working-directory: ${{ github.workspace }}
         run: |
           ./build_release_macos.sh -s -n -x -a universal -t 10.15 -1
@@ -103,7 +121,7 @@ jobs:
       # bundle exists. hdiutil writes its scratch image on this same volume.
       # Keep build/universal (app, profile validator, dSYM) for DMG creation and upload.
       - name: Free disk space before DMG packaging
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
@@ -187,7 +205,7 @@ jobs:
           df -h
 
       - name: Create DMG without notary
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         working-directory: ${{ github.workspace }}
         run: |
           mkdir -p ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg
@@ -199,7 +217,7 @@ jobs:
           hdiutil verify "$MAC_DMG.dmg"
 
       - name: Upload artifacts mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v7
         with:
           path: ${{ env.MAC_DMG }}.dmg
@@ -207,7 +225,7 @@ jobs:
           archive: false
 
       - name: Create profile validator DMG mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         working-directory: ${{ github.workspace }}
         run: |
           # Create separate Snapmaker_Orca_profile_validator DMG if the app exists
@@ -220,18 +238,18 @@ jobs:
           fi
 
       - name: Upload Snapmaker_Orca_profile_validator DMG mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: Snapmaker_Orca_profile_validator_Mac_universal_DMG_${{ env.ver }}
+          name: Snapmaker_Orca_profile_validator_Mac_universal_DMG_${{ env.ver }}${{ env.AUX_SUFFIX }}
           path: ${{ github.workspace }}/Snapmaker_Orca_profile_validator_Mac_universal_${{ env.ver }}.dmg
           if-no-files-found: ignore
 
       - name: Upload dSYM artifacts mac
-        if: inputs.os == 'macos-15'
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: dSYM_Mac_${{ env.ver }}
+          name: dSYM_Mac_${{ env.ver }}${{ env.AUX_SUFFIX }}
           path: ${{ github.workspace }}/build/universal/Snapmaker_Orca/dSYM
           if-no-files-found: warn
 
@@ -306,14 +324,14 @@ jobs:
         if: inputs.os == 'windows-2022'
         uses: actions/upload-artifact@v4
         with:
-          name: PDB
+          name: PDB${{ env.AUX_SUFFIX }}
           path: ${{ github.workspace }}/build/src/Release/Debug_PDB_${{ env.ver }}_for_developers_only.7z
 
       - name: Upload Snapmaker_Orca_profile_validator Win
         if: inputs.os == 'windows-2022'
         uses: actions/upload-artifact@v4
         with:
-          name: Snapmaker_Orca_profile_validator_Windows_${{ env.ver }}
+          name: Snapmaker_Orca_profile_validator_Windows_${{ env.ver }}${{ env.AUX_SUFFIX }}
           path: ${{ github.workspace }}/build/src/Release/Snapmaker_Orca_profile_validator.exe
 
 # Ubuntu
@@ -366,5 +384,5 @@ jobs:
           ubuntu-ver: ${{ (inputs.os == 'ubuntu-20.04' && '2004') || (inputs.os == 'ubuntu-24.04' && '2404') || '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Snapmaker_Orca_profile_validator_Linux_ubuntu_${{ env.ubuntu-ver }}_${{ env.ver }}
+          name: Snapmaker_Orca_profile_validator_Linux_ubuntu_${{ env.ubuntu-ver }}_${{ env.ver }}${{ env.AUX_SUFFIX }}
           path: './build/src/Release/Snapmaker_Orca_profile_validator'

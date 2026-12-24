@@ -1,0 +1,40 @@
+name: Experiment Nightly
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # 04:17 in Beijing
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      branches: ${{ steps.validate.outputs.branches }}
+    steps:
+      - name: Validate active experiments (empty means disabled)
+        id: validate
+        env:
+          BRANCHES: ${{ vars.NIGHTLY_BRANCHES || '[]' }}
+        run: |
+          branches=$(jq -ce '
+            if type == "array" and length <= 4 and length == (unique | length)
+              and all(.[]; type == "string" and test("^feature_[a-z0-9]+(-[a-z0-9]+)*\\z"))
+              and (map(select(. != "feature_community")) | length) <= 3
+            then . else error("Expected up to three unique feature branches and optional feature_community") end
+          ' <<< "$BRANCHES")
+          echo "branches=$branches" >> "$GITHUB_OUTPUT"
+
+  nightly:
+    needs: plan
+    if: needs.plan.outputs.branches != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.plan.outputs.branches) }}
+    uses: ./.github/workflows/build_all.yml
+    with:
+      source-branch: ${{ matrix.branch }}
