@@ -21,3 +21,6 @@ The history favors concise, sentence-style subject lines with optional issue ref
 
 ## Security & Configuration Tips
 Follow `SECURITY.md` for vulnerability reporting. Keep API tokens and printer credentials out of tracked configs; use `sandboxes/` for experimental settings. When touching third-party code in `deps_src/`, record the upstream commit or release in your PR description and run the relevant platform build script to confirm integration.
+
+## Experiment Branch Variant Packaging (CI & Local)
+Never hardcode branch-specific app names in `version.inc`, `src/common_func/common_func.hpp`, `src/libslic3r/libslic3r.h`, or `CMakeLists.txt`. Pass `app-variant` when triggering GitHub Actions (`build_all.yml`) or set `SNAPMAKER_APP_VARIANT` locally (only `[A-Za-z0-9_-]`, no `&` or spaces). See `docs/experiment-variant-ci-guide.md` for full instructions and coexistence guarantees.

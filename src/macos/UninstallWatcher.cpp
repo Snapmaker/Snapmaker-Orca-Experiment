@@ -240,7 +240,7 @@ bool prompt_in_chinese()
 {
     const auto home = SnapmakerUninstall::home_path();
     if (!home.empty()) {
-        const auto conf = home / "Library" / "Application Support" / SnapmakerUninstall::kDataDirName / "Snapmaker_Orca.conf";
+        const auto conf = home / "Library" / "Application Support" / SnapmakerUninstall::kDataDirName / (std::string(SnapmakerUninstall::kDataDirName) + ".conf");
         const std::string conf_text = read_text(conf);
         if (const auto language = json_string_field(conf_text, "language"))
             return language_is_chinese(*language);

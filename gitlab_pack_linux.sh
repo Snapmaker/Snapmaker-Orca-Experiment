@@ -301,6 +301,16 @@ if [[ ! -f "$REPO_DIR/version.inc" ]]; then
 fi
 
 APP_KEY="$(grep 'set(SLIC3R_APP_KEY' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+APP_NAME="$(grep 'set(SLIC3R_APP_NAME' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+if [[ -f "$BUILD_DIR/app_identity.env" ]]; then
+    # shellcheck disable=SC1091
+    source "$BUILD_DIR/app_identity.env"
+    APP_KEY="${SLIC3R_APP_KEY:-$APP_KEY}"
+    APP_NAME="${SLIC3R_APP_NAME:-$APP_NAME}"
+elif [[ -n "${SNAPMAKER_APP_VARIANT:-}" ]]; then
+    APP_KEY="Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}"
+    APP_NAME="Snapmaker Orca ${SNAPMAKER_APP_VARIANT//_/ }"
+fi
 VER_PURE="$(grep 'set(Snapmaker_VERSION' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
 if [[ -z "$APP_KEY" || -z "$VER_PURE" ]]; then
     echo -e "${RED}Cannot parse SLIC3R_APP_KEY / Snapmaker_VERSION${NC}"
@@ -321,8 +331,8 @@ fi
 VER="V${VER_PURE}"
 APP_CMD="snapmaker-orca"
 
-APPIMAGE_NAME="Snapmaker_Orca_Linux_${VER}${NAME_SUFFIX}.AppImage"
-FLATPAK_BUNDLE_NAME="Snapmaker_Orca-Linux-flatpak_${VER}${NAME_SUFFIX}_${ARCH}.flatpak"
+APPIMAGE_NAME="${APP_KEY}_Linux_${VER}${NAME_SUFFIX}.AppImage"
+FLATPAK_BUNDLE_NAME="${APP_KEY}-Linux-flatpak_${VER}${NAME_SUFFIX}_${ARCH}.flatpak"
 
 echo -e "${BLUE}Snapmaker_Orca — Linux packaging${NC}"
 echo -e "Repo:           ${GREEN}${REPO_DIR}${NC}"
@@ -498,6 +508,9 @@ EOF
 
     local ICON_SRC="resources/images/${APP_KEY}_192px.png"
     if [[ ! -f "$ICON_SRC" ]]; then
+        ICON_SRC="resources/images/Snapmaker_Orca_192px.png"
+    fi
+    if [[ ! -f "$ICON_SRC" ]]; then
         echo -e "${RED}Icon not found: $ICON_SRC${NC}"
         exit 1
     fi
@@ -507,13 +520,13 @@ EOF
     mv "${APP_CMD}" AppRun
     chmod +x AppRun
 
-    cp "resources/images/${APP_KEY}_192px.png" "${APP_KEY}.png"
+    cp "${REPO_DIR}/${ICON_SRC}" "${APP_KEY}.png"
     mkdir -p "usr/share/icons/hicolor/192x192/apps"
-    cp "resources/images/${APP_KEY}_192px.png" "usr/share/icons/hicolor/192x192/apps/${APP_KEY}.png"
+    cp "${REPO_DIR}/${ICON_SRC}" "usr/share/icons/hicolor/192x192/apps/${APP_KEY}.png"
 
     cat > "${APP_KEY}.desktop" <<EOF
 [Desktop Entry]
-Name=${APP_KEY}
+Name=${APP_NAME:-$APP_KEY}
 Exec=AppRun %F
 Icon=${APP_KEY}
 Type=Application

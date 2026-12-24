@@ -1,11 +1,8 @@
 #include "PluginAuditManager.hpp"
 
+#include "common_func/common_func.hpp"
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/libslic3r.h" // GCODEVIEWER_APP_KEY
-
-#ifndef SLIC3R_APP_KEY
-#define SLIC3R_APP_KEY "Snapmaker_Orca"
-#endif
 
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/trim.hpp>

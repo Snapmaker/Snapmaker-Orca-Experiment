@@ -13,6 +13,10 @@ on:
         arch:
           required: false
           type: string
+        app-variant:
+          required: false
+          type: string
+          default: ''
       outputs:
         release:
           description: "Release version/tag for the build"
@@ -28,6 +32,9 @@ jobs:
       date:
       ver:
       ver_pure:
+      app_key:
+      app_name:
+      app_variant:
 
     steps:
       - name: Checkout
@@ -67,6 +74,8 @@ jobs:
           
       - name: Get the version and date on Ubuntu and macOS
         if: inputs.os != 'windows-2022'
+        env:
+          INPUT_APP_VARIANT: ${{ inputs.app-variant || '' }}
         run: |
           ver_pure=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
@@ -74,13 +83,30 @@ jobs:
           else
             ver=V$ver_pure
           fi
-          echo "ver=$ver" >> $GITHUB_ENV
-          echo "ver_pure=$ver_pure" >> $GITHUB_ENV
-          echo "date=$(date +'%Y%m%d')" >> $GITHUB_ENV
+          if [[ -n "$INPUT_APP_VARIANT" ]]; then
+            if [[ ! "$INPUT_APP_VARIANT" =~ ^[A-Za-z0-9_-]+$ ]]; then
+              echo "::error::Invalid app-variant '$INPUT_APP_VARIANT'. Only [A-Za-z0-9_-] are allowed (no '&', spaces, or path separators)."
+              exit 1
+            fi
+            app_key="Snapmaker_Orca_${INPUT_APP_VARIANT}"
+            app_name="Snapmaker Orca ${INPUT_APP_VARIANT//_/ }"
+          else
+            app_key="Snapmaker_Orca"
+            app_name="Snapmaker Orca"
+          fi
+          echo "ver=$ver" >> "$GITHUB_ENV"
+          echo "ver_pure=$ver_pure" >> "$GITHUB_ENV"
+          echo "date=$(date +'%Y%m%d')" >> "$GITHUB_ENV"
+          echo "app_variant=$INPUT_APP_VARIANT" >> "$GITHUB_ENV"
+          echo "app_key=$app_key" >> "$GITHUB_ENV"
+          echo "app_name=$app_name" >> "$GITHUB_ENV"
+          echo "Identity: app_variant='$INPUT_APP_VARIANT' app_key='$app_key' app_name='$app_name'"
         shell: bash
 
       - name: Get the version and date on Windows
         if: inputs.os == 'windows-2022'
+        env:
+          INPUT_APP_VARIANT: ${{ inputs.app-variant || '' }}
         run: |
           $date = Get-Date -Format 'yyyyMMdd'
           $ref = "${{ github.ref }}"
@@ -97,9 +123,24 @@ jobs:
               $ver = "V$ver"
           }
 
+          if (-not [string]::IsNullOrEmpty($env:INPUT_APP_VARIANT)) {
+              if ($env:INPUT_APP_VARIANT -notmatch '^[A-Za-z0-9_-]+$') {
+                  Write-Error "Invalid app-variant '$($env:INPUT_APP_VARIANT)'. Only [A-Za-z0-9_-] are allowed (no '&', spaces, or path separators)."
+                  exit 1
+              }
+              $app_key = "Snapmaker_Orca_" + $env:INPUT_APP_VARIANT
+              $app_name = "Snapmaker Orca " + ($env:INPUT_APP_VARIANT -replace '_', ' ')
+          } else {
+              $app_key = "Snapmaker_Orca"
+              $app_name = "Snapmaker Orca"
+          }
+
           echo "ver=$ver" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           echo "date=$date" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-          echo "date: ${{ env.date }} version: ${{ env.ver }}"
+          echo "app_variant=$($env:INPUT_APP_VARIANT)" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          echo "app_key=$app_key" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          echo "app_name=$app_name" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          echo "date: $date version: $ver app_key: $app_key app_name: $app_name"
         shell: pwsh
 
       - name: Set release output (non-Windows)
@@ -153,6 +194,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
+          SNAPMAKER_APP_VARIANT: ${{ env.app_variant }}
         run: |
           ./build_release_macos.sh -s -n -x -a universal -t 10.15 -1
 
@@ -176,7 +218,7 @@ jobs:
 
           ROOT="${GITHUB_WORKSPACE}"
           BUNDLE_ROOT="${ROOT}/build/universal/Snapmaker_Orca"
-          APP="${BUNDLE_ROOT}/Snapmaker Orca.app"
+          APP="${BUNDLE_ROOT}/${app_name}.app"
           EXEC="${APP}/Contents/MacOS/Snapmaker_Orca"
 
           if [ ! -f "$EXEC" ]; then
@@ -271,19 +313,19 @@ jobs:
           security import $CERTIFICATE_PATH -P $P12_PASSWORD -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
           security list-keychain -d user -s $KEYCHAIN_PATH
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k $P12_PASSWORD $KEYCHAIN_PATH
-          codesign --deep --force --verbose --options runtime --timestamp --entitlements ${{ github.workspace }}/scripts/disable_validation.entitlements --sign "$CERTIFICATE_ID" "${{ github.workspace }}/build/universal/Snapmaker_Orca/Snapmaker Orca.app"
+          codesign --deep --force --verbose --options runtime --timestamp --entitlements ${{ github.workspace }}/scripts/disable_validation.entitlements --sign "$CERTIFICATE_ID" "${{ github.workspace }}/build/universal/Snapmaker_Orca/${{ env.app_name }}.app"
           # Sign Snapmaker_Orca_profile_validator.app if it exists
           if [ -f "${{ github.workspace }}/build/universal/Snapmaker_Orca/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ]; then
             codesign --deep --force --verbose --options runtime --timestamp --entitlements ${{ github.workspace }}/scripts/disable_validation.entitlements --sign "$CERTIFICATE_ID" ${{ github.workspace }}/build/universal/Snapmaker_Orca/Snapmaker_Orca_profile_validator.app
           fi
           
-          # Create main Snapmaker Orca DMG without the profile validator helper
+          # Create main DMG without the profile validator helper
           mkdir -p ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg
           rm -rf ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/*
-          cp -R "${{ github.workspace }}/build/universal/Snapmaker_Orca/Snapmaker Orca.app" "${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/"
+          cp -R "${{ github.workspace }}/build/universal/Snapmaker_Orca/${{ env.app_name }}.app" "${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/"
           ln -sfn /Applications ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/Applications
-          hdiutil create -volname "Snapmaker_Orca" -srcfolder ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg -ov -format UDZO "${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg"
-          codesign --deep --force --verbose --options runtime --timestamp --entitlements ${{ github.workspace }}/scripts/disable_validation.entitlements --sign "$CERTIFICATE_ID" "${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg"
+          hdiutil create -volname "${{ env.app_key }}" -srcfolder ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg -ov -format UDZO "${{ github.workspace }}/${{ env.app_key }}_Mac_universal_${{ env.ver }}.dmg"
+          codesign --deep --force --verbose --options runtime --timestamp --entitlements ${{ github.workspace }}/scripts/disable_validation.entitlements --sign "$CERTIFICATE_ID" "${{ github.workspace }}/${{ env.app_key }}_Mac_universal_${{ env.ver }}.dmg"
           
           # Create separate Snapmaker_Orca_profile_validator DMG if the app exists
           if [ -f "${{ github.workspace }}/build/universal/Snapmaker_Orca/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ]; then
@@ -297,8 +339,8 @@ jobs:
           
           # Notarize main DMG
           xcrun notarytool store-credentials "notarytool-profile" --apple-id "${{ secrets.APPLE_DEV_ACCOUNT }}" --team-id "${{ secrets.TEAM_ID }}" --password "${{ secrets.APP_PWD }}"
-          xcrun notarytool submit "${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg" --keychain-profile "notarytool-profile" --wait
-          xcrun stapler staple "${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg"
+          xcrun notarytool submit "${{ github.workspace }}/${{ env.app_key }}_Mac_universal_${{ env.ver }}.dmg" --keychain-profile "notarytool-profile" --wait
+          xcrun stapler staple "${{ github.workspace }}/${{ env.app_key }}_Mac_universal_${{ env.ver }}.dmg"
           
           # Notarize profile validator DMG if it exists
           if [ -f "${{ github.workspace }}/Snapmaker_Orca_profile_validator_Mac_universal_${{ env.ver }}.dmg" ]; then
@@ -312,9 +354,9 @@ jobs:
         run: |
           mkdir -p ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg
           rm -rf ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/*
-          cp -R "${{ github.workspace }}/build/universal/Snapmaker_Orca/Snapmaker Orca.app" "${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/"
+          cp -R "${{ github.workspace }}/build/universal/Snapmaker_Orca/${{ env.app_name }}.app" "${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/"
           ln -sfn /Applications ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg/Applications
-          hdiutil create -volname "Snapmaker_Orca" -srcfolder ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg -ov -format UDZO Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
+          hdiutil create -volname "${{ env.app_key }}" -srcfolder ${{ github.workspace }}/build/universal/Snapmaker_Orca_dmg -ov -format UDZO "${{ env.app_key }}_Mac_universal_${{ env.ver }}.dmg"
           
           # Create separate Snapmaker_Orca_profile_validator DMG if the app exists
           if [ -f "${{ github.workspace }}/build/universal/Snapmaker_Orca/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ]; then
@@ -329,8 +371,8 @@ jobs:
         if: inputs.os == 'macos-15'
         uses: actions/upload-artifact@v4
         with:
-          name: Snapmaker_Orca_Mac_universal_${{ env.ver }}
-          path: ${{ github.workspace }}/Snapmaker_Orca_Mac_universal_${{ env.ver }}.dmg
+          name: ${{ env.app_key }}_Mac_universal_${{ env.ver }}
+          path: ${{ github.workspace }}/${{ env.app_key }}_Mac_universal_${{ env.ver }}.dmg
 
       - name: Upload Snapmaker_Orca_profile_validator DMG mac
         if: inputs.os == 'macos-15'
@@ -402,6 +444,7 @@ jobs:
           WindowsSdkDir: 'C:\Program Files (x86)\Windows Kits\10\'
           WindowsSDKVersion: '10.0.26100.0\'
           SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
+          SNAPMAKER_APP_VARIANT: ${{ env.app_variant }}
         run: .\build_release_vs2022.bat slicer
 
       - name: Create installer Win
@@ -414,7 +457,7 @@ jobs:
         if: inputs.os == 'windows-2022'
         working-directory: ${{ github.workspace }}/build
         shell: cmd
-        run: '"C:/Program Files/7-Zip/7z.exe" a -tzip Snapmaker_Orca_Windows_${{ env.ver }}_portable.zip ${{ github.workspace }}/build/Snapmaker_Orca'
+        run: '"C:/Program Files/7-Zip/7z.exe" a -tzip %app_key%_Windows_%ver%_portable.zip ${{ github.workspace }}/build/Snapmaker_Orca'
 
       - name: Pack PDB
         if: inputs.os == 'windows-2022'
@@ -426,15 +469,15 @@ jobs:
         if: inputs.os == 'windows-2022'
         uses: actions/upload-artifact@v4
         with:
-          name: Snapmaker_Orca_Windows_${{ env.ver }}_portable
+          name: ${{ env.app_key }}_Windows_${{ env.ver }}_portable
           path: ${{ github.workspace }}/build/Snapmaker_Orca
 
       - name: Upload artifacts Win installer
         if: inputs.os == 'windows-2022'
         uses: actions/upload-artifact@v4
         with:
-          name: Snapmaker_Orca_Windows_${{ env.ver }}
-          path: ${{ github.workspace }}/build/Snapmaker_Orca*.exe
+          name: ${{ env.app_key }}_Windows_${{ env.ver }}
+          path: ${{ github.workspace }}/build/${{ env.app_key }}*.exe
 
       - name: Upload artifacts Win PDB
         if: inputs.os == 'windows-2022'
@@ -514,10 +557,11 @@ jobs:
         env:
           ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
           SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
+          SNAPMAKER_APP_VARIANT: ${{ env.app_variant }}
         run: |
           ./build_linux.sh -isr
-          mv -n ./build/Snapmaker_Orca_Linux_V${{ env.ver_pure }}.AppImage ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
-          chmod +x ./build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage
+          mv -n "./build/${app_key}_Linux_V${{ env.ver_pure }}.AppImage" "./build/${app_key}_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage"
+          chmod +x "./build/${app_key}_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage"
 
       - name: Upload artifacts Ubuntu
         if: ${{ ! env.ACT && inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04' }}
@@ -526,8 +570,8 @@ jobs:
           ubuntu-ver-str: ${{ (inputs.os == 'ubuntu-24.04' && '_Ubuntu2404') || '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Snapmaker_Orca_Linux_ubuntu_${{ env.ubuntu-ver }}_${{ env.ver }}
-          path: './build/Snapmaker_Orca_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage'
+          name: ${{ env.app_key }}_Linux_ubuntu_${{ env.ubuntu-ver }}_${{ env.ver }}
+          path: './build/${{ env.app_key }}_Linux_AppImage${{ env.ubuntu-ver-str }}_${{ env.ver }}.AppImage'
 
       - name: Upload Snapmaker_Orca_profile_validator Ubuntu
         if: ${{ ! env.ACT && inputs.os == 'ubuntu-20.04' || inputs.os == 'ubuntu-24.04' }}
