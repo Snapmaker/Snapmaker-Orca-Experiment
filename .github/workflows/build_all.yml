@@ -1,9 +1,6 @@
 name: Build all
 
 on:
-  schedule:
-    - cron: '17 20 * * *' # everyday 4:17 (Beijing time, UTC+8)
-
   workflow_dispatch:
     inputs:
       build-deps-only:
@@ -15,13 +12,32 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
   
 
 jobs:
+  checks:
+    name: Check package names
+    if: github.ref_type == 'branch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/packaging
+            tests/packaging
+      - run: python3 -m unittest discover -s tests/packaging
+      - if: ${{ !inputs.build-deps-only }}
+        run: python3 scripts/packaging/prepare_packages.py --github-env
+
   build_all:
+    needs: checks
     name: Build All
     strategy:
       fail-fast: false
@@ -39,10 +55,11 @@ jobs:
       os: ${{ matrix.os }}
       arch: ${{ matrix.arch }}
       build-deps-only: ${{ inputs.build-deps-only || false }}
-    secrets: inherit
+      force-build: ${{ inputs.force-build && !inputs.build-deps-only }}
   flatpak:
     name: "Flatpak"
     if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build-deps-only }}
+    needs: checks
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
       cancel-in-progress: false
@@ -59,18 +76,17 @@ jobs:
       matrix:
         variant:
           - arch: x86_64
+            artifact: FLATPAK_X86_64
             runner: ubuntu-24.04
             jobs: 4
           - arch: aarch64
+            artifact: FLATPAK_AARCH64
             runner: ubuntu-24.04-arm
             jobs: 2
     runs-on: ${{ matrix.variant.runner }}
     env:
       # Passed into orca_deps / Snapmaker_Orca flatpak modules (see deps/CMakeLists.txt FLATPAK NPROC cap).
       FLATPAK_BUILDER_N_JOBS: ${{ matrix.variant.jobs }}
-      date:
-      ver:
-      ver_pure:
     steps:
     - name: "Remove unneeded stuff to free disk space"
       run:
@@ -78,6 +94,7 @@ jobs:
     - uses: actions/checkout@v5
       with:
         submodules: recursive
+        persist-credentials: false
     - name: "Stage connect bundle"
       shell: bash
       run: |
@@ -90,81 +107,56 @@ jobs:
           --lock .github/connect-bundle.lock.json \
           --platform "$platform" \
           --resources-dir resources
-    - name: Get the version and date
-      run: |
-        ver_pure=$(grep 'set(Snapmaker_VERSION' version.inc | cut -d '"' -f2)
-        if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-          ver="PR-${{ github.event.number }}"
-        else
-          ver=V$ver_pure
-        fi
-        echo "ver=$ver" >> $GITHUB_ENV
-        echo "ver_pure=$ver_pure" >> $GITHUB_ENV
-        echo "date=$(date +'%Y%m%d')" >> $GITHUB_ENV
+    - name: Read package names
       shell: bash
-    - name: "Validate SnapLog secret for Flatpak build"
-      shell: bash
-      env:
-        SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
-      run: |
-        if [ -z "${SNAP_LOG_PUBLIC_HMAC_SECRET}" ]; then
-          echo "::error::Missing SNAP_LOG_PUBLIC_HMAC_SECRET"
-          exit 1
-        fi
-    - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
-      env:
-        SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
+      run: python3 scripts/packaging/prepare_packages.py --github-env >> "$GITHUB_ENV"
+    - uses: flathub-infra/flatpak-github-actions/flatpak-builder@933e9e8ca36e85046ebca8e211f0785c6becac40
       with:
-        bundle: Snapmaker_Orca-Linux-flatpak_${{ env.ver }}_${{ matrix.variant.arch }}.flatpak
+        bundle: ${{ env[matrix.variant.artifact] }}.flatpak
         manifest-path: scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.yml
         # App-only bundle (~140MB). Runtime org.gnome.Platform//49 is pulled from Flathub at install time.
         repository-url: https://flathub.org/repo/flathub.flatpakrepo
         repository-name: flathub
-        # GNOME 49 upgrade: disable cache until green, then re-enable cache: true
-        cache: true
+        cache: ${{ !inputs.force-build }}
         arch: ${{ matrix.variant.arch }}
         upload-artifact: false
-    - name: Find Flatpak bundle file
-      id: find_bundle
-      working-directory: ${{ github.workspace }}
-      run: |
-        BUNDLE_NAME="Snapmaker_Orca-Linux-flatpak_${{ env.ver }}_${{ matrix.variant.arch }}.flatpak"
-        # Try multiple possible locations
-        if [ -f "$BUNDLE_NAME" ]; then
-          BUNDLE_PATH="$(pwd)/$BUNDLE_NAME"
-        elif [ -f "/__w/Snapmaker_Orca/Snapmaker_Orca/$BUNDLE_NAME" ]; then
-          BUNDLE_PATH="/__w/Snapmaker_Orca/Snapmaker_Orca/$BUNDLE_NAME"
-        else
-          # Search in current directory and subdirectories
-          FOUND=$(find . -name "$BUNDLE_NAME" -type f | head -1)
-          if [ -z "$FOUND" ]; then
-            echo "Error: Could not find $BUNDLE_NAME"
-            echo "Searching for any .flatpak files:"
-            find . -name "*.flatpak" -type f || true
-            exit 1
-          fi
-          # Convert relative path to absolute
-          BUNDLE_PATH="$(cd "$(dirname "$FOUND")" && pwd)/$(basename "$FOUND")"
-        fi
-        echo "path=$BUNDLE_PATH" >> $GITHUB_OUTPUT
-        echo "Found bundle at: $BUNDLE_PATH"
-        ls -lh "$BUNDLE_PATH" || true
-      shell: bash
 
     - name: Upload artifacts Flatpak
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
-        name: Snapmaker_Orca-Linux-flatpak_${{ env.ver }}_${{ matrix.variant.arch }}.flatpak
-        path: ${{ steps.find_bundle.outputs.path }}
+        path: ${{ env[matrix.variant.artifact] }}.flatpak
         if-no-files-found: error
+        archive: false
 
-    - name: Deploy Flatpak to nightly release
-      if: ${{github.ref == 'refs/heads/main' || github.ref == 'refs/heads/2.3.0-final'}}
-      uses: WebFreak001/deploy-nightly@v3.2.0
-      with:
-        upload_url: https://uploads.github.com/repos/Snapmaker/OrcaSlicer/releases/169912305/assets{?name,label}
-        release_id: 169912305
-        asset_path: ${{ steps.find_bundle.outputs.path }}
-        asset_name: Snapmaker_Orca-Linux-flatpak_${{ env.ver }}_${{ matrix.variant.arch }}_Beta.flatpak
-        asset_content_type: application/octet-stream
-        max_releases: 1 # optional, if there are more releases than this matching the asset_name, the oldest ones are going to be deleted
+  verify:
+    name: Verify six application packages
+    needs: [checks, build_all, flatpak]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && !inputs.build-deps-only }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/packaging
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: 'Snapmaker_Orca_Experiment_{Windows,Mac,Linux}_*'
+          merge-multiple: true
+          skip-decompress: true
+          path: dist
+      - id: sums
+        run: |
+          python3 scripts/packaging/prepare_packages.py dist ${{ (needs.build_all.result != 'success' || needs.flatpak.result != 'success') && '--allow-partial' || '' }}
+          echo "count=$(wc -l < dist/SHA256SUMS)" >> "$GITHUB_OUTPUT"
+          (cd dist && sha256sum -c SHA256SUMS)
+          cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.sums.outputs.count == '6' && 'checksums' || 'checksums-partial' }}
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+      - name: Fail verification if any package is missing
+        if: steps.sums.outputs.count != '6'
+        run: |
+          echo "::error::Incomplete build. Only the available packages have checksums."
+          exit 1
