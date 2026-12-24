@@ -92,6 +92,10 @@ if(NOT SNAPMAKER_APP_VARIANT STREQUAL "")
     set(SLIC3R_APP_FULL_NAME "${SLIC3R_APP_NAME}")
     string(TOLOWER "${SNAPMAKER_APP_VARIANT}" _variant_slug)
     string(REPLACE "_" "-" _variant_slug "${_variant_slug}")
+    string(TOLOWER "${SNAPMAKER_APP_VARIANT}" _variant_slug_under)
+    string(REPLACE "-" "_" _variant_slug_under "${_variant_slug_under}")
+    set(SLIC3R_APP_CMD "snapmaker-orca-${_variant_slug}")
+    set(SNAPMAKER_CONTROL_CLI_PREFIX "snapmaker_control_${_variant_slug_under}")
     set(SNAPMAKER_MACOS_BUNDLE_ID "com.snapmaker.snapmaker-orca-${_variant_slug}")
     set(SNAPMAKER_WATCHER_LABEL "com.snapmaker.orca-monitor-${_variant_slug}")
     set(SNAPMAKER_WATCHER_NAME "${SLIC3R_APP_NAME} Monitor")
@@ -101,7 +105,10 @@ if(NOT SNAPMAKER_APP_VARIANT STREQUAL "")
     endif()
     unset(_variant_display)
     unset(_variant_slug)
+    unset(_variant_slug_under)
 else()
+    set(SLIC3R_APP_CMD "snapmaker-orca")
+    set(SNAPMAKER_CONTROL_CLI_PREFIX "snapmaker_control")
     set(SNAPMAKER_MACOS_BUNDLE_ID "com.snapmaker.snapmaker-orca")
     set(SNAPMAKER_WATCHER_LABEL "com.snapmaker.orca-monitor")
     set(SNAPMAKER_WATCHER_NAME "Snapmaker Orca Monitor")
@@ -123,12 +130,14 @@ configure_file(
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/app_identity.env"
     "SLIC3R_APP_KEY=\"${SLIC3R_APP_KEY}\"\n"
     "SLIC3R_APP_NAME=\"${SLIC3R_APP_NAME}\"\n"
+    "SLIC3R_APP_CMD=\"${SLIC3R_APP_CMD}\"\n"
+    "SNAPMAKER_CONTROL_CLI_PREFIX=\"${SNAPMAKER_CONTROL_CLI_PREFIX}\"\n"
     "SNAPMAKER_APP_VARIANT=\"${SNAPMAKER_APP_VARIANT}\"\n"
     "SNAPMAKER_MACOS_BUNDLE_ID=\"${SNAPMAKER_MACOS_BUNDLE_ID}\"\n"
     "SNAPMAKER_WATCHER_LABEL=\"${SNAPMAKER_WATCHER_LABEL}\"\n"
     "SNAPMAKER_WATCHER_NAME=\"${SNAPMAKER_WATCHER_NAME}\"\n"
     "SNAPMAKER_VERSION=\"${Snapmaker_VERSION}\"\n")
-message(STATUS "App Identity: variant='${SNAPMAKER_APP_VARIANT}' key='${SLIC3R_APP_KEY}' name='${SLIC3R_APP_NAME}' bundle_id='${SNAPMAKER_MACOS_BUNDLE_ID}' disable_update_check=${SNAPMAKER_DISABLE_APP_UPDATE_CHECK}")
+message(STATUS "App Identity: variant='${SNAPMAKER_APP_VARIANT}' key='${SLIC3R_APP_KEY}' name='${SLIC3R_APP_NAME}' cmd='${SLIC3R_APP_CMD}' cli_prefix='${SNAPMAKER_CONTROL_CLI_PREFIX}' bundle_id='${SNAPMAKER_MACOS_BUNDLE_ID}' disable_update_check=${SNAPMAKER_DISABLE_APP_UPDATE_CHECK}")
 
 # Upstream OrcaSlicer AppImage templates still reference SoftFever_VERSION.
 set(SoftFever_VERSION "${Snapmaker_VERSION}")
@@ -1200,16 +1209,29 @@ if(BUILD_TESTS)
 endif()
 
 if (NOT WIN32 AND NOT APPLE)
-    set(SLIC3R_APP_CMD "snapmaker-orca")
     configure_file(${LIBDIR}/dev-utils/platform/unix/build_appimage.sh.in ${CMAKE_CURRENT_BINARY_DIR}/build_appimage.sh USE_SOURCE_PERMISSIONS @ONLY)
 endif()
 
 
 # Resources install target, configure fhs.hpp on UNIX
 if (WIN32)
-    install(DIRECTORY "${SLIC3R_RESOURCES_DIR}/" DESTINATION "./resources"
-        PATTERN "*/gw_cache" EXCLUDE
-    )
+    if(NOT SNAPMAKER_IS_VARIANT_BUILD)
+        install(DIRECTORY "${SLIC3R_RESOURCES_DIR}/" DESTINATION "./resources"
+            PATTERN "*/gw_cache" EXCLUDE
+        )
+    else()
+        install(DIRECTORY "${SLIC3R_RESOURCES_DIR}/" DESTINATION "./resources"
+            PATTERN "*/gw_cache" EXCLUDE
+            PATTERN "snapmaker_control_windows_*.exe" EXCLUDE
+        )
+        foreach(_cli_arch IN ITEMS x64 arm64)
+            if(EXISTS "${SLIC3R_RESOURCES_DIR}/snapmaker_control_windows_${_cli_arch}.exe")
+                install(PROGRAMS "${SLIC3R_RESOURCES_DIR}/snapmaker_control_windows_${_cli_arch}.exe"
+                    DESTINATION "./resources"
+                    RENAME "${SNAPMAKER_CONTROL_CLI_PREFIX}_windows_${_cli_arch}.exe")
+            endif()
+        endforeach()
+    endif()
     if(SLIC3R_GUI AND ORCA_BUNDLED_UV_EXECUTABLE)
         install(PROGRAMS "${ORCA_BUNDLED_UV_EXECUTABLE}" DESTINATION "./resources/tools/uv" RENAME "${ORCA_BUNDLED_UV_FILENAME}")
     endif()
@@ -1263,7 +1285,7 @@ set (CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
 set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\Snapmaker_Orca.ico")
 set (CPACK_NSIS_MUI_ICON "${CPACK_PACKAGE_ICON}")
 set (CPACK_NSIS_MUI_UNIICON "${CPACK_PACKAGE_ICON}")
-set (CPACK_NSIS_INSTALLED_ICON_NAME "snapmaker-orca.exe")
+set (CPACK_NSIS_INSTALLED_ICON_NAME "${SLIC3R_APP_CMD}.exe")
 set(CPACK_NSIS_UNINSTALL_NAME "Uninstall")
 # Window caption. Keep install dir / Start Menu / registry without version.
 # CPack-generated .nsi stays ASCII. Chinese uninstall confirm is a UTF-8 BOM
@@ -1292,10 +1314,8 @@ if(NOT SNAPMAKER_IS_VARIANT_BUILD)
     # Only the official build claims/removes the shared snapmaker-orca:// URL protocol.
     file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerURLProtocols_install.nsh" CPACK_NSIS_EXTRA_INSTALL_COMMANDS)
     file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerURLProtocols_uninstall.nsh" _snapmaker_nsis_uninst_url)
-endif()
-file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerConnectFirewall_install.nsh" _snapmaker_connect_firewall_install)
-string(APPEND CPACK_NSIS_EXTRA_INSTALL_COMMANDS "\n${_snapmaker_connect_firewall_install}")
-set(_snapmaker_nsis_uninst_kill [=[
+    set(_snapmaker_firewall_rule_prefix "Snapmaker Control")
+    set(_snapmaker_nsis_uninst_kill [=[
   nsExec::Exec 'taskkill /F /T /IM snapmaker-orca.exe'
   Pop $0
   nsExec::Exec 'taskkill /F /T /IM Snapmaker_Orca.exe'
@@ -1309,25 +1329,56 @@ set(_snapmaker_nsis_uninst_kill [=[
   nsExec::Exec 'taskkill /F /T /IM snapmaker_connection_windows_arm64.exe'
   Pop $0
 ]=])
+    set(_snapmaker_legacy_conn_delete "  Delete \"\$INSTDIR\\resources\\snapmaker_connection_windows_x64.exe\"\n  Delete \"\$INSTDIR\\resources\\snapmaker_connection_windows_arm64.exe\"")
+    set(_snapmaker_legacy_conn_check "  IfFileExists \"\$INSTDIR\\resources\\snapmaker_connection_windows_x64.exe\" SnapmakerConnectUninstall_retry\n  IfFileExists \"\$INSTDIR\\resources\\snapmaker_connection_windows_arm64.exe\" SnapmakerConnectUninstall_retry")
+    set(_snapmaker_pre_legacy_app_check "SnapmakerOrcaPre_try_legacy:\n  nsExec::Exec 'cmd.exe /c tasklist /FI \"IMAGENAME eq Snapmaker_Orca.exe\" 2>nul | find /i \"Snapmaker_Orca.exe\" >nul'\n  Pop $0\n  IntCmp $0 0 SnapmakerOrcaPre_in_use SnapmakerOrcaPre_idle SnapmakerOrcaPre_idle")
+    set(_snapmaker_pre_legacy_next_label "SnapmakerOrcaPre_try_legacy")
+    set(_snapmaker_pre_legacy_conn_kill "  nsExec::Exec 'taskkill /F /T /IM snapmaker_connection_windows_x64.exe'\n  Pop $0\n  nsExec::Exec 'taskkill /F /T /IM snapmaker_connection_windows_arm64.exe'\n  Pop $0")
+    set(_snapmaker_pre_legacy_exe_check "SnapmakerOrcaPre_check_legacy_app:\n  IfFileExists \"\$INSTDIR\\Snapmaker_Orca.exe\" SnapmakerOrcaPre_have_existing_install SnapmakerOrcaPre_finish")
+    set(_snapmaker_pre_legacy_exe_next_label "SnapmakerOrcaPre_check_legacy_app")
+    set(_snapmaker_pre_legacy_conn_delete "  Delete \"\$3\\resources\\snapmaker_connection_windows_x64.exe\"\n  Delete \"\$3\\resources\\snapmaker_connection_windows_arm64.exe\"")
+    set(_snapmaker_pre_legacy_conn_check "  IfFileExists \"\$3\\resources\\snapmaker_connection_windows_x64.exe\" SnapmakerOrcaPre_connect_retry\n  IfFileExists \"\$3\\resources\\snapmaker_connection_windows_arm64.exe\" SnapmakerOrcaPre_connect_retry")
+else()
+    set(_snapmaker_firewall_rule_prefix "${SLIC3R_APP_NAME} Control")
+    set(_snapmaker_nsis_uninst_kill "  nsExec::Exec 'taskkill /F /T /IM ${SLIC3R_APP_CMD}.exe'\n  Pop $0\n  nsExec::Exec 'taskkill /F /T /IM ${SNAPMAKER_CONTROL_CLI_PREFIX}_windows_x64.exe'\n  Pop $0\n  nsExec::Exec 'taskkill /F /T /IM ${SNAPMAKER_CONTROL_CLI_PREFIX}_windows_arm64.exe'\n  Pop $0\n")
+    set(_snapmaker_legacy_conn_delete "")
+    set(_snapmaker_legacy_conn_check "")
+    set(_snapmaker_pre_legacy_app_check "")
+    set(_snapmaker_pre_legacy_next_label "SnapmakerOrcaPre_idle")
+    set(_snapmaker_pre_legacy_conn_kill "")
+    set(_snapmaker_pre_legacy_exe_check "")
+    set(_snapmaker_pre_legacy_exe_next_label "SnapmakerOrcaPre_finish")
+    set(_snapmaker_pre_legacy_conn_delete "")
+    set(_snapmaker_pre_legacy_conn_check "")
+endif()
+file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerConnectFirewall_install.nsh" _snapmaker_connect_firewall_install)
+string(REPLACE "@SNAPMAKER_CONTROL_CLI_PREFIX@" "${SNAPMAKER_CONTROL_CLI_PREFIX}" _snapmaker_connect_firewall_install "${_snapmaker_connect_firewall_install}")
+string(REPLACE "@SNAPMAKER_FIREWALL_RULE_PREFIX@" "${_snapmaker_firewall_rule_prefix}" _snapmaker_connect_firewall_install "${_snapmaker_connect_firewall_install}")
+string(APPEND CPACK_NSIS_EXTRA_INSTALL_COMMANDS "\n${_snapmaker_connect_firewall_install}")
 string(CONCAT CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS
        "${_snapmaker_nsis_uninst_kill}" "${_snapmaker_nsis_uninst_url}")
 # Wait briefly for the connect CLI to release its executable after the forced
 # termination above before generated files are removed.
 file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerConnect_uninstall.nsh" _snapmaker_connect_uninstall)
+string(REPLACE "@SNAPMAKER_CONTROL_CLI_PREFIX@" "${SNAPMAKER_CONTROL_CLI_PREFIX}" _snapmaker_connect_uninstall "${_snapmaker_connect_uninstall}")
+string(REPLACE "@SLIC3R_APP_NAME@" "${SLIC3R_APP_NAME}" _snapmaker_connect_uninstall "${_snapmaker_connect_uninstall}")
+string(REPLACE "@SNAPMAKER_LEGACY_CONNECTION_DELETE@" "${_snapmaker_legacy_conn_delete}" _snapmaker_connect_uninstall "${_snapmaker_connect_uninstall}")
+string(REPLACE "@SNAPMAKER_LEGACY_CONNECTION_CHECK@" "${_snapmaker_legacy_conn_check}" _snapmaker_connect_uninstall "${_snapmaker_connect_uninstall}")
 string(APPEND CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "\n${_snapmaker_connect_uninstall}")
 file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerConnectFirewall_uninstall.nsh" _snapmaker_connect_firewall_uninstall)
+string(REPLACE "@SNAPMAKER_CONTROL_CLI_PREFIX@" "${SNAPMAKER_CONTROL_CLI_PREFIX}" _snapmaker_connect_firewall_uninstall "${_snapmaker_connect_firewall_uninstall}")
 string(APPEND CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "\n${_snapmaker_connect_firewall_uninstall}")
 # Auto-close the uninstall details page so the wizard advances to the custom
 # finish page as soon as the uninstall section finishes (no extra click).
 string(APPEND CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "  SetAutoClose true\n")
 # Desktop shortcut inside MUI_STARTMENU_WRITE_BEGIN: respects "do not create shortcuts" on the start menu page.
-set(CPACK_NSIS_CREATE_ICONS_EXTRA "  SetShellVarContext current\n  CreateShortCut \"$DESKTOP\\${SLIC3R_APP_NAME}.lnk\" \"$INSTDIR\\snapmaker-orca.exe\" \"\" \"$INSTDIR\\snapmaker-orca.exe\" 0\n  SetShellVarContext all\n")
+set(CPACK_NSIS_CREATE_ICONS_EXTRA "  SetShellVarContext current\n  CreateShortCut \"$DESKTOP\\${SLIC3R_APP_NAME}.lnk\" \"$INSTDIR\\${SLIC3R_APP_CMD}.exe\" \"\" \"$INSTDIR\\${SLIC3R_APP_CMD}.exe\" 0\n  SetShellVarContext all\n")
 set(CPACK_NSIS_DELETE_ICONS_EXTRA "  SetShellVarContext current\n  Delete \"$DESKTOP\\${SLIC3R_APP_NAME}.lnk\"\n  SetShellVarContext all\n")
 set (CPACK_PACKAGE_CHECKSUM SHA256)
 set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "${SLIC3R_APP_KEY}")
 set (CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL OFF)
 set (CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
-set(CPACK_PACKAGE_EXECUTABLES "snapmaker-orca;${SLIC3R_APP_NAME}")
+set(CPACK_PACKAGE_EXECUTABLES "${SLIC3R_APP_CMD};${SLIC3R_APP_NAME}")
 set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
 
 set(CPACK_WIX_UPGRADE_GUID "058245e8-20e0-4a95-9ab7-1acfe17ad511")
@@ -1532,6 +1583,24 @@ FunctionEnd
     string(REPLACE "@SLIC3R_APP_KEY@" "${SLIC3R_APP_KEY}"
            _snapmaker_preinstall "${_snapmaker_preinstall}")
     string(REPLACE "@SLIC3R_APP_NAME@" "${SLIC3R_APP_NAME}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SLIC3R_APP_CMD@" "${SLIC3R_APP_CMD}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_CONTROL_CLI_PREFIX@" "${SNAPMAKER_CONTROL_CLI_PREFIX}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_PRE_LEGACY_NEXT_LABEL@" "${_snapmaker_pre_legacy_next_label}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_PRE_LEGACY_APP_CHECK@" "${_snapmaker_pre_legacy_app_check}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_PRE_LEGACY_CONN_KILL@" "${_snapmaker_pre_legacy_conn_kill}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_PRE_LEGACY_EXE_NEXT_LABEL@" "${_snapmaker_pre_legacy_exe_next_label}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_PRE_LEGACY_EXE_CHECK@" "${_snapmaker_pre_legacy_exe_check}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_PRE_LEGACY_CONN_DELETE@" "${_snapmaker_pre_legacy_conn_delete}"
+           _snapmaker_preinstall "${_snapmaker_preinstall}")
+    string(REPLACE "@SNAPMAKER_PRE_LEGACY_CONN_CHECK@" "${_snapmaker_pre_legacy_conn_check}"
            _snapmaker_preinstall "${_snapmaker_preinstall}")
     file(WRITE "${_snapmaker_nsis_tpl_dir}/SnapmakerPreinstall.nsh"
          "${_snapmaker_utf8_bom}${_snapmaker_preinstall}")

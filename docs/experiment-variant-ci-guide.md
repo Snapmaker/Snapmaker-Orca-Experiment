@@ -42,7 +42,7 @@
    - 全局 HTTP 请求头（`User-Agent` / `X-BBL-Client-Name`）固定保持 `SLIC3R_HTTP_CLIENT_NAME="Snapmaker Orca"`，确保在线预设同步与云端接口兼容。
    - 变体构建默认开启 `SNAPMAKER_DISABLE_APP_UPDATE_CHECK=1`：跳过启动自动版本检查并隐藏菜单 `Check for Update`（保留系统预设同步）。
 5. **三平台安装包并存与卸载防误删**：
-   - Windows NSIS：独立安装目录、独立注册表卸载键、独立桌面快捷方式，卸载勾选「删除个人数据」只删 `%APPDATA%\<NEW_KEY>` 与 `%LOCALAPPDATA%\<NEW_KEY>`，且不抢占/移除 `snapmaker-orca://` URL 协议。
+   - Windows NSIS：独立安装目录、独立注册表卸载键、独立桌面快捷方式、独立主程序名（`snapmaker-orca-<slug>.exe`）与独立 Connect CLI 子进程名（`snapmaker_control_<slug>_windows_*.exe`，宏隔离仅在变体构建生效，正式版零影响），实现与正式版的双向独立安装/卸载/双开；卸载勾选「删除个人数据」只删 `%APPDATA%\<NEW_KEY>` 与 `%LOCALAPPDATA%\<NEW_KEY>`，且不抢占/移除 `snapmaker-orca://` URL 协议。
    - macOS：独立 `.app` 名、独立 `CFBundleIdentifier`、独立 `UninstallWatcher`（`<NAME> Monitor` 与 launchd label），拖删实验版 `.app` 绝不误删正式版数据。
    - Linux AppImage：自动产出 `<KEY>_Linux_*.AppImage`，缺失专属图标时自动回退到 `resources/images/Snapmaker_Orca_192px.png`。
 

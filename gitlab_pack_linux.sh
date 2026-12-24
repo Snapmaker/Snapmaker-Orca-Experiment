@@ -302,14 +302,18 @@ fi
 
 APP_KEY="$(grep 'set(SLIC3R_APP_KEY' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
 APP_NAME="$(grep 'set(SLIC3R_APP_NAME' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+APP_CMD="snapmaker-orca"
 if [[ -f "$BUILD_DIR/app_identity.env" ]]; then
     # shellcheck disable=SC1091
     source "$BUILD_DIR/app_identity.env"
     APP_KEY="${SLIC3R_APP_KEY:-$APP_KEY}"
     APP_NAME="${SLIC3R_APP_NAME:-$APP_NAME}"
+    APP_CMD="${SLIC3R_APP_CMD:-$APP_CMD}"
 elif [[ -n "${SNAPMAKER_APP_VARIANT:-}" ]]; then
     APP_KEY="Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}"
     APP_NAME="Snapmaker Orca ${SNAPMAKER_APP_VARIANT//_/ }"
+    _variant_slug="$(printf '%s' "${SNAPMAKER_APP_VARIANT}" | tr '[:upper:]_' '[:lower:]-')"
+    APP_CMD="snapmaker-orca-${_variant_slug}"
 fi
 VER_PURE="$(grep 'set(Snapmaker_VERSION' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
 if [[ -z "$APP_KEY" || -z "$VER_PURE" ]]; then
@@ -329,7 +333,6 @@ if [[ -n "$ARTIFACT_LABEL" ]]; then
     NAME_SUFFIX="_${ARTIFACT_LABEL}"
 fi
 VER="V${VER_PURE}"
-APP_CMD="snapmaker-orca"
 
 APPIMAGE_NAME="${APP_KEY}_Linux_${VER}${NAME_SUFFIX}.AppImage"
 FLATPAK_BUNDLE_NAME="${APP_KEY}-Linux-flatpak_${VER}${NAME_SUFFIX}_${ARCH}.flatpak"

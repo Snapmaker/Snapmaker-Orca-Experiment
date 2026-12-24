@@ -6461,8 +6461,22 @@ bool GUI_App::start_gateway_service(bool restart)
 
     try {
         Gateway::GatewayService::Dependencies dependencies;
-        const boost::filesystem::path connection_cli_path =
+        boost::filesystem::path connection_cli_path =
             boost::filesystem::path{Slic3r::resources_dir()} / Gateway::ConnectionProcessManager::cli_executable_name();
+#if defined(_WIN32) && defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+        // Dev-tree runs read source resources/, where the Connect CLI keeps its unstaged name.
+        if (!boost::filesystem::exists(connection_cli_path)) {
+            const boost::filesystem::path fallback_cli_path =
+                boost::filesystem::path{Slic3r::resources_dir()} /
+#if defined(_M_X64) || defined(__x86_64__)
+                "snapmaker_control_windows_x64.exe";
+#elif defined(_M_ARM64) || defined(__aarch64__)
+                "snapmaker_control_windows_arm64.exe";
+#endif
+            if (boost::filesystem::exists(fallback_cli_path))
+                connection_cli_path = fallback_cli_path;
+        }
+#endif
         dependencies.process_manager =
             std::make_shared<Gateway::ConnectionProcessManager>(Gateway::ConnectionProcessManager::Config{connection_cli_path});
         dependencies.http      = std::make_shared<Gateway::LibcurlHttpTransport>();

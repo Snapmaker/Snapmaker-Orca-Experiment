@@ -17,24 +17,18 @@
 !endif
 
 SnapmakerOrcaPre_check_loop:
-  nsExec::Exec 'cmd.exe /c tasklist /FI "IMAGENAME eq snapmaker-orca.exe" 2>nul | find /i "snapmaker-orca.exe" >nul'
+  nsExec::Exec 'cmd.exe /c tasklist /FI "IMAGENAME eq @SLIC3R_APP_CMD@.exe" 2>nul | find /i "@SLIC3R_APP_CMD@.exe" >nul'
   Pop $0
-  IntCmp $0 0 SnapmakerOrcaPre_in_use SnapmakerOrcaPre_try_legacy SnapmakerOrcaPre_try_legacy
-SnapmakerOrcaPre_try_legacy:
-  nsExec::Exec 'cmd.exe /c tasklist /FI "IMAGENAME eq Snapmaker_Orca.exe" 2>nul | find /i "Snapmaker_Orca.exe" >nul'
-  Pop $0
-  IntCmp $0 0 SnapmakerOrcaPre_in_use SnapmakerOrcaPre_idle SnapmakerOrcaPre_idle
+  IntCmp $0 0 SnapmakerOrcaPre_in_use @SNAPMAKER_PRE_LEGACY_NEXT_LABEL@ @SNAPMAKER_PRE_LEGACY_NEXT_LABEL@
+@SNAPMAKER_PRE_LEGACY_APP_CHECK@
 SnapmakerOrcaPre_idle:
   ; The detached connect CLI can outlive the app and lock the old executable.
   ; This is the common cleanup point for overwrite and uninstall-first upgrades.
-  nsExec::Exec 'taskkill /F /T /IM snapmaker_control_windows_x64.exe'
+  nsExec::Exec 'taskkill /F /T /IM @SNAPMAKER_CONTROL_CLI_PREFIX@_windows_x64.exe'
   Pop $0
-  nsExec::Exec 'taskkill /F /T /IM snapmaker_control_windows_arm64.exe'
+  nsExec::Exec 'taskkill /F /T /IM @SNAPMAKER_CONTROL_CLI_PREFIX@_windows_arm64.exe'
   Pop $0
-  nsExec::Exec 'taskkill /F /T /IM snapmaker_connection_windows_x64.exe'
-  Pop $0
-  nsExec::Exec 'taskkill /F /T /IM snapmaker_connection_windows_arm64.exe'
-  Pop $0
+@SNAPMAKER_PRE_LEGACY_CONN_KILL@
   Goto SnapmakerOrcaPre_done
 SnapmakerOrcaPre_in_use:
   IfSilent SnapmakerOrcaPre_silent SnapmakerOrcaPre_prompt
@@ -65,9 +59,8 @@ SnapmakerOrcaPre_try_instdir:
   StrCpy $0 "$INSTDIR\Uninstall.exe"
   Goto SnapmakerOrcaPre_have_uninst_str
 SnapmakerOrcaPre_check_app:
-  IfFileExists "$INSTDIR\snapmaker-orca.exe" SnapmakerOrcaPre_have_existing_install SnapmakerOrcaPre_check_legacy_app
-SnapmakerOrcaPre_check_legacy_app:
-  IfFileExists "$INSTDIR\Snapmaker_Orca.exe" SnapmakerOrcaPre_have_existing_install SnapmakerOrcaPre_finish
+  IfFileExists "$INSTDIR\@SLIC3R_APP_CMD@.exe" SnapmakerOrcaPre_have_existing_install @SNAPMAKER_PRE_LEGACY_EXE_NEXT_LABEL@
+@SNAPMAKER_PRE_LEGACY_EXE_CHECK@
 
 SnapmakerOrcaPre_have_existing_install:
   ; App exe found but no uninstaller path in registry ($0 stays empty). Fall through
@@ -150,14 +143,12 @@ SnapmakerOrcaPre_trim_slash_done:
   ; antivirus software, indexers, and the OS release terminated-process handles.
   StrCpy $4 40
 SnapmakerOrcaPre_connect_wait:
-  Delete "$3\resources\snapmaker_connection_windows_x64.exe"
-  Delete "$3\resources\snapmaker_connection_windows_arm64.exe"
-  Delete "$3\resources\snapmaker_control_windows_x64.exe"
-  Delete "$3\resources\snapmaker_control_windows_arm64.exe"
-  IfFileExists "$3\resources\snapmaker_connection_windows_x64.exe" SnapmakerOrcaPre_connect_retry
-  IfFileExists "$3\resources\snapmaker_connection_windows_arm64.exe" SnapmakerOrcaPre_connect_retry
-  IfFileExists "$3\resources\snapmaker_control_windows_x64.exe" SnapmakerOrcaPre_connect_retry
-  IfFileExists "$3\resources\snapmaker_control_windows_arm64.exe" SnapmakerOrcaPre_connect_retry
+@SNAPMAKER_PRE_LEGACY_CONN_DELETE@
+  Delete "$3\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_x64.exe"
+  Delete "$3\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_arm64.exe"
+@SNAPMAKER_PRE_LEGACY_CONN_CHECK@
+  IfFileExists "$3\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_x64.exe" SnapmakerOrcaPre_connect_retry
+  IfFileExists "$3\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_arm64.exe" SnapmakerOrcaPre_connect_retry
   Goto SnapmakerOrcaPre_connect_done
 SnapmakerOrcaPre_connect_retry:
   Sleep 1000
@@ -170,10 +161,10 @@ SnapmakerOrcaPre_connect_silent:
   Quit
 SnapmakerOrcaPre_connect_failed:
   StrCmp $LANGUAGE ${LANG_SIMPCHINESE} 0 SnapmakerOrcaPre_connect_failed_en
-  MessageBox MB_OK|MB_ICONSTOP "Snapmaker Connect 的可执行文件仍被占用。请确认 Snapmaker Orca 已关闭，检查杀毒软件或索引程序后重新运行安装程序。"
+  MessageBox MB_OK|MB_ICONSTOP "Snapmaker Connect 的可执行文件仍被占用。请确认 @SLIC3R_APP_NAME@ 已关闭，检查杀毒软件或索引程序后重新运行安装程序。"
   Abort
 SnapmakerOrcaPre_connect_failed_en:
-  MessageBox MB_OK|MB_ICONSTOP "The Snapmaker Connect executable is still locked. Make sure Snapmaker Orca is closed, check antivirus or indexing software, then run the installer again."
+  MessageBox MB_OK|MB_ICONSTOP "The Snapmaker Connect executable is still locked. Make sure @SLIC3R_APP_NAME@ is closed, check antivirus or indexing software, then run the installer again."
   Abort
 SnapmakerOrcaPre_connect_done:
   ClearErrors

@@ -1,4 +1,5 @@
 #include "ConnectionProcessManager.hpp"
+#include "common_func/AppIdentity.hpp"
 
 #undef pid_t
 
@@ -479,9 +480,17 @@ std::string_view ConnectionProcessManager::cli_executable_name()
 {
 #if defined(_WIN32)
 #if defined(_M_X64) || defined(__x86_64__)
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_x64.exe";
+#else
     return "snapmaker_control_windows_x64.exe";
+#endif
 #elif defined(_M_ARM64) || defined(__aarch64__)
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_arm64.exe";
+#else
     return "snapmaker_control_windows_arm64.exe";
+#endif
 #else
 #error "unsupported Windows architecture for the snapmaker_control CLI"
 #endif
