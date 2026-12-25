@@ -104,6 +104,11 @@ constexpr std::uint64_t maximum_owner_pid()
 #if defined(__APPLE__) || defined(__linux__)
 boost::filesystem::path cli_data_dir()
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    const std::string variant_data_dir = Slic3r::data_dir();
+    if (!variant_data_dir.empty())
+        return boost::filesystem::path{variant_data_dir} / "snapmaker_control" / "data";
+#endif
     boost::filesystem::path base;
 #if defined(__APPLE__)
     const char* home = std::getenv("HOME");
@@ -121,7 +126,11 @@ boost::filesystem::path cli_data_dir()
 #endif
     if (base.empty())
         return boost::filesystem::path{Slic3r::data_dir()} / "snapmaker_control" / "data";
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    return base / SLIC3R_APP_KEY / "snapmaker_control" / "data";
+#else
     return base / "Snapmaker_Orca" / "snapmaker_control" / "data";
+#endif
 }
 
 boost::filesystem::path shared_cli_lock_path() { return cli_data_dir() / "snapmaker_control.lock"; }
@@ -472,7 +481,25 @@ bool launch_app_bundle(const boost::filesystem::path&  app_bundle,
 {
     namespace bp = boost::process;
 
-    std::vector<std::string> open_arguments{"-n", "-g", "-a", app_bundle.string(), "--args"};
+    std::vector<std::string> open_arguments{"-n", "-g"};
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    const std::string variant_data_dir = Slic3r::data_dir();
+    if (!variant_data_dir.empty()) {
+        const std::string variant_conf_path =
+            (boost::filesystem::path{variant_data_dir} / (SLIC3R_APP_KEY ".conf")).string();
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMKER_ORCA_DATA_DIR=" + variant_data_dir);
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMAKER_ORCA_DATA_DIR=" + variant_data_dir);
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMKER_ORCA_CONF=" + variant_conf_path);
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMAKER_ORCA_CONF=" + variant_conf_path);
+    }
+#endif
+    open_arguments.push_back("-a");
+    open_arguments.push_back(app_bundle.string());
+    open_arguments.push_back("--args");
     open_arguments.insert(open_arguments.end(), arguments.begin(), arguments.end());
 
     BOOST_LOG_TRIVIAL(info) << "connection app launch: bundle=" << app_bundle
