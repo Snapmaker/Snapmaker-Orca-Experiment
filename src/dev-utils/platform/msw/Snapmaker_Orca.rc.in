@@ -13,7 +13,7 @@ PRODUCTVERSION @SLIC3R_RC_VERSION@
    VALUE "ProductVersion", "@SLIC3R_BUILD_ID@"
    VALUE "InternalName", "@SLIC3R_APP_NAME@"
    VALUE "LegalCopyright", "Copyright © 2024-2026 Snapmaker. All rights reserved."
-   VALUE "OriginalFilename", "Snapmaker_Orca.exe"
+   VALUE "OriginalFilename", "snapmaker-orca-insiders.exe"
   }
  }
  BLOCK "VarFileInfo"

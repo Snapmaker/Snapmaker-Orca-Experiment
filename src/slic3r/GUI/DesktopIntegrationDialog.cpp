@@ -209,7 +209,7 @@ bool DesktopIntegrationDialog::is_integrated()
     if (path.empty())
         return false;
 
-    // confirmation that Snapmaker_Orca.desktop exists
+    // confirmation that Snapmaker_Orca_Insiders.desktop exists
     struct stat buffer;   
     return (stat (path.c_str(), &buffer) == 0);
 }
@@ -287,39 +287,28 @@ void DesktopIntegrationDialog::perform_desktop_integration()
     std::string target_dir_icons;
     std::string target_dir_desktop;
     
-    // slicer icon
-    // iterate thru target_candidates to find icons folder
-    for (size_t i = 0; i < target_candidates.size(); ++i) {
-        // Copy icon Snapmaker_Orca.png from resources_dir()/icons to target_dir_icons/icons/
-        if (contains_path_dir(target_candidates[i], "images")) {
-            target_dir_icons = target_candidates[i];
-            std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca.png",resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix);
-            if (copy_icon(icon_path, dest_path))
-                break; // success
-            else
-                target_dir_icons.clear(); // copying failed
-            // if all failed - try creating default home folder
-            if (i == target_candidates.size() - 1) {
-                // create $HOME/.local/share
-                create_path(into_u8(wxFileName::GetHomeDir()), ".local/share/icons" + icon_theme_dirs);
-                // copy icon
-                target_dir_icons = GUI::format("%1%/.local/share",wxFileName::GetHomeDir());
-                std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca.png",resources_dir());
-                std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix);
-                if (!contains_path_dir(target_dir_icons, "images") 
-                    || !copy_icon(icon_path, dest_path)) {
-                	// every attempt failed - icon wont be present
-                    target_dir_icons.clear(); 
-                }
-            }
+    // Use the same XDG icon name as the installed desktop entry.
+    const std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca.png", resources_dir());
+    const auto icon_destination = [&](const std::string& dir, const std::string& suffix = "") {
+        return GUI::format("%1%/icons/%2%Snapmaker_Orca_Insiders%3%%4%.png", dir, icon_theme_path, suffix, version_suffix);
+    };
+    for (const auto& candidate : target_candidates) {
+        if (contains_path_dir(candidate, "icons" + icon_theme_dirs) && copy_icon(icon_path, icon_destination(candidate))) {
+            target_dir_icons = candidate;
+            break;
         }
     }
-    if(target_dir_icons.empty()) {
-        BOOST_LOG_TRIVIAL(error) << "Copying Snapmaker_Orca icon to icons directory failed.";
-    } else 
-    	// save path to icon
-        app_config->set("desktop_integration_icon_slicer_path", GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix));
+    if (target_dir_icons.empty()) {
+        const std::string home = into_u8(wxFileName::GetHomeDir());
+        create_path(home, ".local/share/icons" + icon_theme_dirs);
+        const std::string local_share = home + "/.local/share";
+        if (copy_icon(icon_path, icon_destination(local_share)))
+            target_dir_icons = local_share;
+    }
+    if (target_dir_icons.empty())
+        BOOST_LOG_TRIVIAL(error) << "Copying Snapmaker Orca Insiders icon to icons directory failed.";
+    else
+        app_config->set("desktop_integration_icon_slicer_path", icon_destination(target_dir_icons));
 
     // desktop file
     // iterate thru target_candidates to find applications folder
@@ -330,9 +319,9 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             // Write slicer desktop file
             std::string desktop_file = GUI::format(
                 "[Desktop Entry]\n"
-                "Name=Snapmaker_Orca%1%\n"
+                "Name=Snapmaker Orca Insiders%1%\n"
                 "GenericName=3D Printing Software\n"
-                "Icon=Snapmaker_Orca%2%\n"
+                "Icon=Snapmaker_Orca_Insiders%2%\n"
                 "Exec=\"%3%\" %%F\n"
                 "Terminal=false\n"
                 "Type=Application\n"
@@ -340,15 +329,16 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 "Categories=Graphics;3DGraphics;Engineering;\n"
                 "Keywords=3D;Printing;Slicer;slice;3D;printer;convert;gcode;stl;obj;amf;SLA\n"
                 "StartupNotify=false\n"
-                "StartupWMClass=snapmaker-orca\n", name_suffix, version_suffix, excutable_path);
+                "StartupWMClass=snapmaker-orca-insiders\n", name_suffix, version_suffix, excutable_path);
 
-            std::string path = GUI::format("%1%/applications/Snapmaker_Orca%2%.desktop", target_dir_desktop, version_suffix);
+            std::string path = GUI::format("%1%/applications/Snapmaker_Orca_Insiders%2%.desktop", target_dir_desktop, version_suffix);
             if (create_desktop_file(path, desktop_file)){
-                BOOST_LOG_TRIVIAL(debug) << "Snapmaker_Orca.desktop file installation success.";
+                BOOST_LOG_TRIVIAL(debug) << "Snapmaker_Orca_Insiders.desktop file installation success.";
                 break;
             } else {
             	// write failed - try another path
-                BOOST_LOG_TRIVIAL(debug) << "Attempt to Snapmaker_Orca.desktop file installation failed. failed path: " << target_candidates[i];
+                BOOST_LOG_TRIVIAL(debug) << "Attempt to Snapmaker_Orca_Insiders.desktop file installation failed. failed path: "
+                                         << target_candidates[i];
                 target_dir_desktop.clear(); 
             }
             // if all failed - try creating default home folder
@@ -357,7 +347,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 create_path(into_u8(wxFileName::GetHomeDir()), ".local/share/applications");
                 // create desktop file
                 target_dir_desktop = GUI::format("%1%/.local/share",wxFileName::GetHomeDir());
-                std::string path = GUI::format("%1%/applications/Snapmaker_Orca%2%.desktop", target_dir_desktop, version_suffix);
+                std::string path = GUI::format("%1%/applications/Snapmaker_Orca_Insiders%2%.desktop", target_dir_desktop, version_suffix);
                 if (contains_path_dir(target_dir_desktop, "applications")) {
                     if (!create_desktop_file(path, desktop_file)) {    
                         // Desktop file not written - end desktop integration
@@ -379,7 +369,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         return;
     }
     // save path to desktop file
-    app_config->set("desktop_integration_app_path", GUI::format("%1%/applications/Snapmaker Orca%2%.desktop", target_dir_desktop, version_suffix));
+    app_config->set("desktop_integration_app_path",
+                    GUI::format("%1%/applications/Snapmaker_Orca_Insiders%2%.desktop", target_dir_desktop, version_suffix));
 
     // Repeat for Gcode viewer - use same paths as for slicer files
     // Do NOT add gcode viewer desktop file on ChromeOS
@@ -387,8 +378,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Icon
         if (!target_dir_icons.empty())
         {
-            std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca-gcodeviewer_192px.png",resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca-gcodeviewer%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+            const std::string dest_path = icon_destination(target_dir_icons, "-gcodeviewer");
             if (copy_icon(icon_path, dest_path))
                 // save path to icon
                 app_config->set("desktop_integration_icon_viewer_path", dest_path);
@@ -399,9 +389,9 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Desktop file
         std::string desktop_file = GUI::format(
             "[Desktop Entry]\n"
-            "Name=Bambu Gcode Viewer%1%\n"
+            "Name=" GCODEVIEWER_APP_NAME "%1%\n"
             "GenericName=3D Printing Software\n"
-            "Icon=Snapmaker_Orca-gcodeviewer%2%\n"
+            "Icon=Snapmaker_Orca_Insiders-gcodeviewer%2%\n"
             "Exec=\"%3%\" --gcodeviewer %%F\n"
             "Terminal=false\n"
             "Type=Application\n"
@@ -410,7 +400,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             "Keywords=3D;Printing;Slicer;\n"
             "StartupNotify=false\n", name_suffix, version_suffix, excutable_path);
 
-        std::string desktop_path = GUI::format("%1%/applications/Snapmaker_OrcaGcodeViewer%2%.desktop", target_dir_desktop, version_suffix);
+        std::string desktop_path = GUI::format("%1%/applications/Snapmaker_Orca_InsidersGcodeViewer%2%.desktop", target_dir_desktop,
+                                               version_suffix);
         if (create_desktop_file(desktop_path, desktop_file))
             // save path to desktop file
             app_config->set("desktop_integration_app_viewer_path", desktop_path);
@@ -531,7 +522,7 @@ void DesktopIntegrationDialog::perform_downloader_desktop_integration(std::strin
 
     std::string desktop_file_downloader = GUI::format(
         "[Desktop Entry]\n"
-        "Name=Snapmaker_Orca URL Protocol %1% %2%\n"
+        "Name=Snapmaker Orca Insiders URL Protocol %1% %2%\n"
         "Exec=%3% %%u\n"
         "Terminal=false\n"
         "Type=Application\n"
@@ -545,16 +536,18 @@ void DesktopIntegrationDialog::perform_downloader_desktop_integration(std::strin
         if (contains_path_dir(target_candidates[i], "applications")) {
             target_dir_desktop = target_candidates[i];
             // Write slicer desktop file
-            std::string path = GUI::format("%1%/applications/Snapmaker_OrcaURLProtocol-%2%%3%.desktop", target_dir_desktop, url_prefix, version_suffix);
+            std::string path = GUI::format("%1%/applications/Snapmaker_Orca_InsidersURLProtocol-%2%%3%.desktop", target_dir_desktop,
+                                           url_prefix, version_suffix);
             if (create_desktop_file(path, desktop_file_downloader)) {
                 app_config->set("desktop_integration_URL_path", path);
                 candidate_found = true;
-                BOOST_LOG_TRIVIAL(debug) << "Snapmaker_OrcaURLProtocol.desktop file installation success.";
+                BOOST_LOG_TRIVIAL(debug) << "Snapmaker_Orca_InsidersURLProtocol.desktop file installation success.";
                 break;
             }
             else {
                 // write failed - try another path
-                BOOST_LOG_TRIVIAL(debug) << "Attempt to Snapmaker_OrcaURLProtocol.desktop file installation failed. failed path: " << target_candidates[i];
+                BOOST_LOG_TRIVIAL(debug) << "Attempt to Snapmaker_Orca_InsidersURLProtocol.desktop file installation failed. failed path: "
+                                         << target_candidates[i];
                 target_dir_desktop.clear();
             }
         }
@@ -565,7 +558,8 @@ void DesktopIntegrationDialog::perform_downloader_desktop_integration(std::strin
         create_path(into_u8(wxFileName::GetHomeDir()), ".local/share/applications");
         // create desktop file
         target_dir_desktop = GUI::format("%1%/.local/share", wxFileName::GetHomeDir());
-        std::string path = GUI::format("%1%/applications/Snapmaker_OrcaURLProtocol-%2%%3%.desktop", target_dir_desktop, url_prefix, version_suffix);
+        std::string path = GUI::format("%1%/applications/Snapmaker_Orca_InsidersURLProtocol-%2%%3%.desktop", target_dir_desktop, url_prefix,
+                                       version_suffix);
         if (contains_path_dir(target_dir_desktop, "applications")) {
             if (!create_desktop_file(path, desktop_file_downloader)) {
                 // Desktop file not written - end desktop integration
@@ -589,19 +583,22 @@ void DesktopIntegrationDialog::perform_downloader_desktop_integration(std::strin
     }
 
     // desktop file for downloader as part of main app
-    std::string desktop_path = GUI::format("%1%/applications/Snapmaker_OrcaURLProtocol-%2%%3%.desktop", target_dir_desktop, url_prefix, version_suffix);
+    std::string desktop_path = GUI::format("%1%/applications/Snapmaker_Orca_InsidersURLProtocol-%2%%3%.desktop", target_dir_desktop,
+                                           url_prefix, version_suffix);
     if (create_desktop_file(desktop_path, desktop_file_downloader)) {
         // save path to desktop file
         app_config->set("desktop_integration_URL_path", desktop_path);
         // finish registration on mime type
-        std::string command = GUI::format("xdg-mime default Snapmaker_OrcaURLProtocol-%1%%2%.desktop x-scheme-handler/%1%", url_prefix, version_suffix);
+        std::string command = GUI::format("xdg-mime default Snapmaker_Orca_InsidersURLProtocol-%1%%2%.desktop x-scheme-handler/%1%",
+                                          url_prefix, version_suffix);
         BOOST_LOG_TRIVIAL(debug) << "system command: " << command;
         int r = system(command.c_str());
         BOOST_LOG_TRIVIAL(debug) << "system result: " << r;
     }
 
     // finish registration on mime type
-    std::string command = GUI::format("xdg-mime default Snapmaker_OrcaURLProtocol-%1%%2%.desktop x-scheme-handler/%1%", url_prefix, version_suffix);
+    std::string command = GUI::format("xdg-mime default Snapmaker_Orca_InsidersURLProtocol-%1%%2%.desktop x-scheme-handler/%1%", url_prefix,
+                                      version_suffix);
     BOOST_LOG_TRIVIAL(debug) << "system command: " << command;
     int r = system(command.c_str());
     BOOST_LOG_TRIVIAL(debug) << "system result: " << r;
