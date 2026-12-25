@@ -1,0 +1,86 @@
+name: Experiment checks
+
+on:
+  workflow_call:
+    inputs:
+      source-branch:
+        description: Feature branch selected by the main scheduler
+        type: string
+    outputs:
+      branch:
+        value: ${{ jobs.checks.outputs.branch }}
+      sha:
+        value: ${{ jobs.checks.outputs.sha }}
+      date:
+        value: ${{ jobs.checks.outputs.date }}
+      feature:
+        value: ${{ jobs.checks.outputs.feature }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Packaging, widgets, CMake and watcher tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      branch: ${{ steps.source.outputs.branch }}
+      sha: ${{ steps.source.outputs.sha }}
+      date: ${{ steps.source.outputs.date }}
+      feature: ${{ steps.source.outputs.feature }}
+    steps:
+      - name: Pin one source commit and build date for every platform
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULED_BRANCH: ${{ inputs.source-branch }}
+          TARGET: ${{ github.base_ref || github.ref_name }}
+        run: |
+          # Direct PR runs use GitHub's merge SHA. Scheduled builds run from main.
+          sha=$GITHUB_SHA
+          if [[ -n "$SCHEDULED_BRANCH" ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$SCHEDULED_BRANCH" =~ ^feature_[a-z0-9-]+$ ]]
+            TARGET=$SCHEDULED_BRANCH
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" |
+              jq -er --arg ref "refs/heads/$TARGET" 'select(.ref == $ref and .object.type == "commit") | .object.sha')
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          {
+            echo "branch=$TARGET"
+            echo "sha=$sha"
+            echo "date=$(TZ=Asia/Shanghai date +%Y%m%d)"
+            if [[ -n "$SCHEDULED_BRANCH" ]]; then echo "feature=${TARGET#feature_}"; fi
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            cmake
+            src/widgets
+            src/macos
+            tests/cmake
+            tests/macos
+            tests/packaging
+      - name: Check that the selected branch has the experiment packaging tools
+        if: inputs.source-branch != ''
+        env:
+          BRANCH: ${{ steps.source.outputs.branch }}
+          SHA: ${{ steps.source.outputs.sha }}
+          DATE: ${{ steps.source.outputs.date }}
+        run: |
+          python3 scripts/packaging/prepare_packages.py --github-env --branch="$BRANCH" --sha "$SHA" --date "$DATE" ||
+            { echo "::error::Check version.inc and merge the experiment main packaging changes into $BRANCH"; exit 1; }
+      - name: Test package preparation
+        run: python3 -m unittest discover -v -s tests/packaging
+      - name: Check widget dependencies
+        run: python3 scripts/check_widgets_deps.py
+      - name: Test pinned submodules and Flatpak source preparation
+        run: python3 -m unittest discover -v -s tests/cmake
+      - name: Build and run standalone watcher tests
+        run: |
+          cmake -S tests/macos -B build/watcher-tests
+          cmake --build build/watcher-tests --parallel 2
+          ctest --test-dir build/watcher-tests --output-on-failure --no-tests=error
