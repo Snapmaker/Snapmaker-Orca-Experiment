@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop">
-    <id>com.snapmaker.snapmaker_orca_insiders</id>
-    <launchable type="desktop-id">com.snapmaker.snapmaker_orca_insiders.desktop</launchable>
+    <id>io.github.Snapmaker.Snapmaker_Orca</id>
+    <launchable type="desktop-id">io.github.Snapmaker.Snapmaker_Orca.desktop</launchable>
     <provides>
-        <id>com.snapmaker.snapmaker_orca_insiders.desktop</id>
+        <id>io.github.Snapmaker.Snapmaker_Orca.desktop</id>
     </provides>
-    <name>Snapmaker Orca Insiders</name>
+    <name>Snapmaker_Orca</name>
     <summary>Get even more perfect prints!</summary>
     <developer_name>Snapmaker</developer_name>
     <url type="homepage">https://github.com/Snapmaker/OrcaSlicer</url>

@@ -25,7 +25,7 @@ SnapmakerConnectUninstall_silent:
   SetErrorLevel 8
   Abort
 SnapmakerConnectUninstall_failed:
-  MessageBox MB_OK|MB_ICONSTOP "The Snapmaker Connect executable is still locked.$\nMake sure Snapmaker Orca Insiders is closed, check antivirus or indexing software, then run the uninstaller again."
+  MessageBox MB_OK|MB_ICONSTOP "The Snapmaker Connect executable is still locked.$\nMake sure Snapmaker Orca is closed, check antivirus or indexing software, then run the uninstaller again."
   Abort
 
 SnapmakerConnectUninstall_done:

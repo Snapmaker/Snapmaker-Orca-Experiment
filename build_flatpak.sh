@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Snapmaker Orca Insiders Flatpak Build Script
-# This script builds and packages Snapmaker Orca Insiders as a Flatpak package locally
+# Snapmaker_Orca Flatpak Build Script
+# This script builds and packages Snapmaker_Orca as a Flatpak package locally
 # Based on the GitHub Actions workflow in .github/workflows/build_all.yml
 
 set -e
@@ -34,7 +34,7 @@ CACHE_DIR=".flatpak-builder"
 show_help() {
     echo "Usage: $0 [OPTIONS]"
     echo ""
-    echo "Build Snapmaker Orca Insiders as a Flatpak package"
+    echo "Build Snapmaker_Orca as a Flatpak package"
     echo ""
     echo "Options:"
     echo "  -a, --arch ARCH        Target architecture (x86_64, aarch64) [default: $ARCH]"
@@ -132,7 +132,7 @@ if [[ "$LOW_MEMORY" == true ]]; then
     echo -e "${YELLOW}Low memory mode: parallel jobs capped to ${JOBS}${NC}"
 fi
 
-echo -e "${BLUE}Snapmaker Orca Insiders Flatpak Build Script${NC}"
+echo -e "${BLUE}Snapmaker_Orca Flatpak Build Script${NC}"
 echo -e "${BLUE}================================${NC}"
 echo -e "Architecture: ${GREEN}$ARCH${NC}"
 echo -e "Build directory: ${GREEN}$BUILD_DIR${NC}"
@@ -266,15 +266,9 @@ fi
 mkdir -p "$BUILD_DIR"
 rm -rf "$BUILD_DIR/build-dir"
 
-MANIFEST="scripts/flatpak/com.snapmaker.snapmaker_orca_insiders.yml"
-if [[ ! -f "$MANIFEST" ]]; then
-    echo -e "${RED}Error: Flatpak manifest not found at $MANIFEST${NC}"
-    exit 1
-fi
-
-APP_ID="$(awk '$1 == "app-id:" { print $2; exit }' "$MANIFEST")"
-if [[ -z "$APP_ID" ]]; then
-    echo -e "${RED}Error: Missing app-id in $MANIFEST${NC}"
+# Check if flatpak manifest exists
+if [[ ! -f "./scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.yml" ]]; then
+    echo -e "${RED}Error: Flatpak manifest not found at scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.yml${NC}"
     exit 1
 fi
 
@@ -329,7 +323,7 @@ fi
 if ! flatpak-builder \
     "${BUILDER_ARGS[@]}" \
     "$BUILD_DIR/build-dir" \
-    "$MANIFEST"; then
+    scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.yml; then
     echo -e "${RED}Error: flatpak-builder failed${NC}"
     echo -e "${YELLOW}Check the build log above for details${NC}"
     exit 1
@@ -346,7 +340,7 @@ if ! flatpak build-bundle \
     --arch="$ARCH" \
     "$BUILD_DIR/repo" \
     "$BUNDLE_NAME" \
-    "$APP_ID"; then
+    io.github.Snapmaker.Snapmaker_Orca; then
     echo -e "${RED}Error: Failed to create Flatpak bundle${NC}"
     exit 1
 fi
@@ -365,11 +359,11 @@ echo -e "flatpak remote-add --if-not-exists flathub $FLATHUB_RUNTIME_REPO"
 echo -e "flatpak install --user flathub org.gnome.Platform//49 org.gnome.Sdk//49  # if missing"
 echo -e "flatpak install --user $BUNDLE_NAME"
 echo ""
-echo -e "${BLUE}To run Snapmaker Orca Insiders:${NC}"
-echo -e "flatpak run ${APP_ID}"
+echo -e "${BLUE}To run Snapmaker_Orca:${NC}"
+echo -e "flatpak run io.github.Snapmaker.Snapmaker_Orca"
 echo ""
 echo -e "${BLUE}To uninstall:${NC}"
-echo -e "flatpak uninstall --user ${APP_ID}"
+echo -e "flatpak uninstall --user io.github.Snapmaker.Snapmaker_Orca"
 echo ""
 if [[ "$FORCE_CLEAN" != true ]]; then
     echo -e "${BLUE}Cache Management:${NC}"

@@ -9,16 +9,16 @@
 
 Function SnapmakerDirPre
   StrCmp "$IS_DEFAULT_INSTALLDIR" "1" 0 SnapmakerDirPre_done
-    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker_Orca_Insiders" "UninstallString"
+    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker_Orca" "UninstallString"
     StrCmp $0 "" SnapmakerDirPre_hkcu SnapmakerDirPre_have
   SnapmakerDirPre_hkcu:
-    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker_Orca_Insiders" "UninstallString"
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker_Orca" "UninstallString"
     StrCmp $0 "" SnapmakerDirPre_hklm_space SnapmakerDirPre_have
   SnapmakerDirPre_hklm_space:
-    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker Orca Insiders" "UninstallString"
+    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker Orca" "UninstallString"
     StrCmp $0 "" SnapmakerDirPre_hkcu_space SnapmakerDirPre_have
   SnapmakerDirPre_hkcu_space:
-    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker Orca Insiders" "UninstallString"
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snapmaker Orca" "UninstallString"
     StrCmp $0 "" SnapmakerDirPre_done SnapmakerDirPre_have
   SnapmakerDirPre_have:
     ; UninstallString is quoted; strip the surrounding quotes.
@@ -36,10 +36,3 @@ Function SnapmakerDirPre
     StrCpy $INSTDIR $0
   SnapmakerDirPre_done:
 FunctionEnd
-
-; Stable uses the same helper names. Pass the directory as data, never as PowerShell code.
-!macro StopInsidersHelpers
-  System::Call 'kernel32::SetEnvironmentVariable(t "SNAPMAKER_INS_HELPERS", t "$INSTDIR\resources")'
-  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-Process snapmaker_control_windows_x64,snapmaker_control_windows_arm64,snapmaker_connection_windows_x64,snapmaker_connection_windows_arm64 -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and [IO.Path]::GetDirectoryName($$_.Path) -eq $$env:SNAPMAKER_INS_HELPERS } | Stop-Process -Force"'
-  Pop $0
-!macroend

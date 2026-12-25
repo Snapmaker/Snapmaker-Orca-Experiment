@@ -3,8 +3,7 @@
 #include <iostream>
 
 
-#define SLIC3R_APP_NAME "Snapmaker Orca Insiders"
-#define SLIC3R_APP_DATA_DIR "Snapmaker_Orca_Insiders"
+#define SLIC3R_APP_NAME "Snapmaker Orca"
 #define SLIC3R_APP_KEY "Snapmaker_Orca"
 #define SLIC3R_VERSION "01.10.01.50"
 #define Snapmaker_VERSION "2.5.0"
