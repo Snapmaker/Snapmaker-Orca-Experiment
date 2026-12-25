@@ -13,7 +13,7 @@
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.snapmaker.snapmaker-orca-insiders</string>
+	<string>com.snapmaker.snapmaker-orca</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleLongVersionString</key>
@@ -34,11 +34,11 @@
     <array>
       <dict>
         <key>CFBundleURLName</key>
-        <string>Snapmaker Orca Insiders Downloads</string>
+        <string>Snapmaker Orca Downloads</string>
         <key>CFBundleURLSchemes</key>
         <array>
-          <string>snapmaker-orca-insiders</string>
-		  <string>Snapmaker_Orca_Insiders</string>
+          <string>snapmaker-orca</string>
+		  <string>Snapmaker_Orca</string>
         </array>
       </dict>
     </array>
@@ -135,7 +135,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>${MACOSX_BUNDLE_COPYRIGHT}</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Snapmaker Orca Insiders needs access to your local network to discover and connect to your 3D printer(s), and to serve the app's device interface on localhost.</string>
+	<string>Snapmaker Orca needs access to your local network to discover and connect to your 3D printer(s), and to serve the app's device interface on localhost.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>

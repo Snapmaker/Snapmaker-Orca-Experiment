@@ -205,10 +205,8 @@ void Downloader::start_download(const std::string& full_url)
 
     // Orca: Replace PS workaround for "mysterious slash" with a more dynamic approach
     // Windows seems to have fixed the issue and this provides backwards compatability for those it still affects
-    boost::regex  re(R"(^(snapmaker-orca-insiders|Snapmaker_Orca_Insiders|)"
-                     R"(snapmaker-orca|Snapmaker_Orca|prusaslicer|bambustudio|cura):\/\/open[\/]?\?file=)",
-                     boost::regbase::icase);
-    boost::regex re2(R"(^(bambustudioopen):\/\/)", boost::regex::icase);
+    boost::regex  re(R"(^(snapmaker-orca|Snapmaker_Orca|prusaslicer|bambustudio|cura):\/\/open[\/]?\?file=)", boost::regbase::icase);
+	boost::regex re2(R"(^(bambustudioopen):\/\/)", boost::regex::icase);
     boost::smatch results;
 
 	if (!boost::regex_search(full_url, results, re) && !boost::regex_search(full_url, results, re2)) {

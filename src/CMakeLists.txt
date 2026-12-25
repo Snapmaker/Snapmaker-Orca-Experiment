@@ -76,7 +76,7 @@ target_sources(libslic3r PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/libslic3r/Format/U1EntryConversion.hpp")
 target_include_directories(libslic3r PRIVATE "${_u1c_kernel}/include")
 if(UNIX AND NOT APPLE)
-    file(RELATIVE_PATH _u1c_install_library_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}/Snapmaker_Orca_Insiders")
+    file(RELATIVE_PATH _u1c_install_library_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}/Snapmaker_Orca")
     target_compile_definitions(libslic3r PRIVATE U1C_INSTALL_LIBRARY_DIR="${_u1c_install_library_dir}")
     unset(_u1c_install_library_dir)
 endif()
@@ -515,8 +515,8 @@ endif (MINGW)
 
 if (NOT WIN32 AND NOT APPLE)
     # Binary name on unix like systems (Linux, Unix)
-    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "snapmaker-orca-insiders")
-    set(SLIC3R_APP_CMD "snapmaker-orca-insiders")
+    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "snapmaker-orca")
+    set(SLIC3R_APP_CMD "snapmaker-orca")
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/dev-utils/platform/unix/build_linux_image.sh.in ${CMAKE_CURRENT_BINARY_DIR}/build_linux_image.sh USE_SOURCE_PERMISSIONS @ONLY)
 endif ()
 
@@ -602,7 +602,7 @@ if (WIN32)
     target_compile_definitions(Snapmaker_Orca_app_gui PRIVATE -DSLIC3R_WRAPPER_NOCONSOLE)
     target_link_libraries(Snapmaker_Orca_app_gui PRIVATE app_common)
     add_dependencies(Snapmaker_Orca_app_gui Snapmaker_Orca)
-    set_target_properties(Snapmaker_Orca_app_gui PROPERTIES OUTPUT_NAME "snapmaker-orca-insiders")
+    set_target_properties(Snapmaker_Orca_app_gui PROPERTIES OUTPUT_NAME "snapmaker-orca")
 
     if (SLIC3R_SENTRY)
         target_link_libraries(Snapmaker_Orca_app_gui PRIVATE boost_headeronly sentry::sentry nlohmann_json)
@@ -671,7 +671,7 @@ else ()
     if (APPLE AND NOT CMAKE_MACOSX_BUNDLE)
         # On OSX, the name of the binary matches the name of the Application.
         add_custom_command(TARGET Snapmaker_Orca POST_BUILD
-            COMMAND ln -sf Snapmaker_Orca snapmaker-orca-insiders
+            COMMAND ln -sf Snapmaker_Orca snapmaker-orca
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:Snapmaker_Orca>"
             VERBATIM)
         # Copy Sentry crashpad_handler to executable directory for non-bundle builds (e.g., Xcode debugging)
@@ -715,7 +715,7 @@ else ()
         set(MACOSX_BUNDLE_ICON_FILE Icon.icns)
         set_target_properties(Snapmaker_Orca PROPERTIES
             MACOSX_BUNDLE TRUE
-            MACOSX_BUNDLE_BUNDLE_NAME "${SLIC3R_APP_NAME}"
+            MACOSX_BUNDLE_BUNDLE_NAME "Snapmaker Orca"
             MACOSX_BUNDLE_SHORT_VERSION_STRING ${Snapmaker_VERSION}
             MACOSX_BUNDLE_COPYRIGHT "Copyright © 2024-2026 Snapmaker. All rights reserved."
             MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/modules/MacOSXBundleInfo.plist.in")
@@ -817,7 +817,7 @@ else ()
                 install(TARGETS 3mf_engine LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}")
             endif()
         else()
-            install(TARGETS 3mf_engine LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/Snapmaker_Orca_Insiders")
+            install(TARGETS 3mf_engine LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/Snapmaker_Orca")
         endif()
     endif()
 endif ()

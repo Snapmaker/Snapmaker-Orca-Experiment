@@ -9,15 +9,15 @@ Unicode true
 ; Two names are in play. PRODUCT_NAME is the registration name (underscore):
 ; ARP key, vendor key, window title and default Start Menu group. Users only ever
 ; see PRODUCT_DISPLAY_NAME, which stays the space form in prompts and shortcuts.
-!define PRODUCT_NAME "Snapmaker_Orca_Insiders"
-!define PRODUCT_DISPLAY_NAME "Snapmaker Orca Insiders"
+!define PRODUCT_NAME "Snapmaker_Orca"
+!define PRODUCT_DISPLAY_NAME "Snapmaker Orca"
 !define PRODUCT_PUBLISHER "Snapmaker"
 !define PRODUCT_WEB_SITE "https://github.com/Snapmaker/OrcaSlicer"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 !define PRODUCT_UNINST_ROOT_KEY "HKLM"
 !define PRODUCT_INSTALL_KEY "Software\${PRODUCT_PUBLISHER}\${PRODUCT_NAME}"
 ; Registration names written by older GitLab packages (space form).
-!define PRODUCT_LEGACY_NAME "Snapmaker Orca Insiders"
+!define PRODUCT_LEGACY_NAME "Snapmaker Orca"
 !define PRODUCT_LEGACY_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_LEGACY_NAME}"
 !define PRODUCT_LEGACY_INSTALL_KEY "Software\${PRODUCT_PUBLISHER}\${PRODUCT_LEGACY_NAME}"
 
@@ -54,8 +54,8 @@ Unicode true
 !endif
 !define PACK_SOURCE_DIR "${SOURCE_DIR}"
 
-; 64-bit app: use PROGRAMFILES64 so default path is C:\Program Files\Snapmaker_Orca_Insiders, not (x86)
-!define INSTALL_DIR_RUNTIME "$PROGRAMFILES64\Snapmaker_Orca_Insiders"
+; 64-bit app: use PROGRAMFILES64 so default path is C:\Program Files\Snapmaker_Orca, not (x86)
+!define INSTALL_DIR_RUNTIME "$PROGRAMFILES64\Snapmaker_Orca"
 InstallDir "${INSTALL_DIR_RUNTIME}"
 
 ; Jenkins passes /DVERSION=<label> plus a full /DOUTPUT_FILE path. The label only
@@ -216,7 +216,7 @@ VIAddVersionKey "FileVersion"      "${PRODUCT_VERSION}"
 VIAddVersionKey "ProductVersion"   "${PRODUCT_VERSION}"
 VIAddVersionKey "LegalCopyright"   "Copyright (C) ${PRODUCT_PUBLISHER}"
 VIAddVersionKey "InternalName"     "${PRODUCT_NAME}"
-VIAddVersionKey "Comments"         "Snapmaker Orca Insiders is an open source slicer for FDM printers"
+VIAddVersionKey "Comments"         "Snapmaker Orca is an open source slicer for FDM printers"
 VIAddVersionKey "OriginalFilename" "${INSTALLER_LEAF}"
 
 Name "${PRODUCT_NAME} V${PRODUCT_VERSION}"
@@ -238,10 +238,10 @@ Section "Main program" SecMain
     StrCmp $SnapmakerIsUpgrade "1" 0 snap_no_existing_install
 
     StrCmp $LANGUAGE ${LANG_SIMPCHINESE} 0 snap_prompt_without_version_en
-    MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION "已安装 Snapmaker Orca Insiders。$\n$\n是否先卸载旧版本，再安装新版本？" /SD IDYES IDYES snap_uninstall_old IDNO snap_no_existing_install
+    MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION "已安装 Snapmaker Orca。$\n$\n是否先卸载旧版本，再安装新版本？" /SD IDYES IDYES snap_uninstall_old IDNO snap_no_existing_install
     Goto snap_prompt_abort_without_version
     snap_prompt_without_version_en:
-        MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION "Snapmaker Orca Insiders is already installed.$\n$\nDo you want to uninstall the old version before installing the new one?" /SD IDYES IDYES snap_uninstall_old IDNO snap_no_existing_install
+        MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION "Snapmaker Orca is already installed.$\n$\nDo you want to uninstall the old version before installing the new one?" /SD IDYES IDYES snap_uninstall_old IDNO snap_no_existing_install
     snap_prompt_abort_without_version:
         Abort
 
@@ -330,18 +330,18 @@ Section "Main program" SecMain
     File /r /x "*.pdb" /x "*.ilk" /x "*.exp" /x "*.lib" /x "*.obj" /x "*.idb" /x "*.tlog" /x "*.h" /x "*.hpp" /x "*.c" /x "*.cpp" /x "*.cxx" /x "*.cc" /x "*.vcxproj" /x "*.vcxproj.filters" /x "*.sln" /x "*.cmake" /x "*.vcxproj.user" /x "CMakeFiles" /x "RelWithDebInfo" /x "Debug" /x "MinSizeRel" /x ".vs" /x "vcpkg_installed" /x "*.dir" "${PACK_SOURCE_DIR}\*.*"
 
     ; A package without the main executable must not register and report success.
-    IfFileExists "$INSTDIR\snapmaker-orca-insiders.exe" snap_payload_ok
+    IfFileExists "$INSTDIR\snapmaker-orca.exe" snap_payload_ok
     IfSilent snap_payload_missing_silent
     StrCmp $LANGUAGE ${LANG_SIMPCHINESE} 0 snap_payload_missing_en
-    MessageBox MB_OK|MB_ICONSTOP "安装失败：安装包中缺少 snapmaker-orca-insiders.exe，安装包可能已损坏。"
+    MessageBox MB_OK|MB_ICONSTOP "安装失败：安装包中缺少 snapmaker-orca.exe，安装包可能已损坏。"
     Abort
     snap_payload_missing_en:
-    MessageBox MB_OK|MB_ICONSTOP "Installation failed: snapmaker-orca-insiders.exe was not found in the package. The installer may be corrupted."
+    MessageBox MB_OK|MB_ICONSTOP "Installation failed: snapmaker-orca.exe was not found in the package. The installer may be corrupted."
     Abort
     snap_payload_missing_silent:
         ; 9 = corrupt or incomplete package (7 is "program running", 8 is "the
         ; old uninstaller failed").
-        DetailPrint "Installation failed: snapmaker-orca-insiders.exe is missing from the package"
+        DetailPrint "Installation failed: snapmaker-orca.exe is missing from the package"
         SetErrorLevel 9
         Quit
     snap_payload_ok:
@@ -359,7 +359,7 @@ Section "Main program" SecMain
     ; spaces).
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "InstallLocation" "$INSTDIR"
-    WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\snapmaker-orca-insiders.exe"
+    WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\snapmaker-orca.exe"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayVersion" "$R6"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "URLInfoAbout" "${PRODUCT_WEB_SITE}"
@@ -371,15 +371,15 @@ Section "Main program" SecMain
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_INSTALL_KEY}" "Version" "${PRODUCT_VERSION}"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_INSTALL_KEY}" "InstallPath" "$INSTDIR"
 
-    ; URL protocols (same as macOS CFBundleURLSchemes): snapmaker-orca-insiders:// and Snapmaker_Orca_Insiders://
-    DetailPrint "Registering URL protocols (snapmaker-orca-insiders, Snapmaker_Orca_Insiders)..."
+    ; URL protocols (same as macOS CFBundleURLSchemes): snapmaker-orca:// and Snapmaker_Orca://
+    DetailPrint "Registering URL protocols (snapmaker-orca, Snapmaker_Orca)..."
     SetRegView 64
-    WriteRegStr HKLM "Software\Classes\snapmaker-orca-insiders" "" "URL:Snapmaker Orca Insiders"
-    WriteRegStr HKLM "Software\Classes\snapmaker-orca-insiders" "URL Protocol" ""
-    WriteRegStr HKLM "Software\Classes\snapmaker-orca-insiders\shell\open\command" "" '"$INSTDIR\snapmaker-orca-insiders.exe" "%1"'
-    WriteRegStr HKLM "Software\Classes\Snapmaker_Orca_Insiders" "" "URL:Snapmaker Orca Insiders"
-    WriteRegStr HKLM "Software\Classes\Snapmaker_Orca_Insiders" "URL Protocol" ""
-    WriteRegStr HKLM "Software\Classes\Snapmaker_Orca_Insiders\shell\open\command" "" '"$INSTDIR\snapmaker-orca-insiders.exe" "%1"'
+    WriteRegStr HKLM "Software\Classes\snapmaker-orca" "" "URL:Snapmaker Orca"
+    WriteRegStr HKLM "Software\Classes\snapmaker-orca" "URL Protocol" ""
+    WriteRegStr HKLM "Software\Classes\snapmaker-orca\shell\open\command" "" '"$INSTDIR\snapmaker-orca.exe" "%1"'
+    WriteRegStr HKLM "Software\Classes\Snapmaker_Orca" "" "URL:Snapmaker Orca"
+    WriteRegStr HKLM "Software\Classes\Snapmaker_Orca" "URL Protocol" ""
+    WriteRegStr HKLM "Software\Classes\Snapmaker_Orca\shell\open\command" "" '"$INSTDIR\snapmaker-orca.exe" "%1"'
     SetRegView 32
 
     ; Shortcuts are created only when the Start Menu page left the
@@ -387,10 +387,10 @@ Section "Main program" SecMain
     !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
         DetailPrint "Creating shortcuts..."
         SetShellVarContext current
-        CreateShortcut "$DESKTOP\${PRODUCT_DISPLAY_NAME}.lnk" "$INSTDIR\snapmaker-orca-insiders.exe" "" "$INSTDIR\snapmaker-orca-insiders.exe" 0
+        CreateShortcut "$DESKTOP\${PRODUCT_DISPLAY_NAME}.lnk" "$INSTDIR\snapmaker-orca.exe" "" "$INSTDIR\snapmaker-orca.exe" 0
         SetShellVarContext all
         CreateDirectory "$SMPROGRAMS\$StartMenuFolder"
-        CreateShortcut "$SMPROGRAMS\$StartMenuFolder\${PRODUCT_DISPLAY_NAME}.lnk" "$INSTDIR\snapmaker-orca-insiders.exe" "" "$INSTDIR\snapmaker-orca-insiders.exe" 0
+        CreateShortcut "$SMPROGRAMS\$StartMenuFolder\${PRODUCT_DISPLAY_NAME}.lnk" "$INSTDIR\snapmaker-orca.exe" "" "$INSTDIR\snapmaker-orca.exe" 0
         CreateShortcut "$SMPROGRAMS\$StartMenuFolder\Uninstall.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
     !insertmacro MUI_STARTMENU_WRITE_END
 
@@ -405,10 +405,10 @@ Section "Uninstall"
     ; page instead of closing the window.
     IfSilent snap_confirm_done
     StrCmp $LANGUAGE ${LANG_SIMPCHINESE} 0 snap_confirm_en
-    MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "确定要彻底卸载 Snapmaker Orca Insiders V${PRODUCT_VERSION} 及其全部组件吗？" IDYES snap_confirm_done
+    MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "确定要彻底卸载 Snapmaker Orca V${PRODUCT_VERSION} 及其全部组件吗？" IDYES snap_confirm_done
     Quit
     snap_confirm_en:
-    MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Are you sure you want to completely uninstall Snapmaker Orca Insiders V${PRODUCT_VERSION} and all of its components?" IDYES snap_confirm_done
+    MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Are you sure you want to completely uninstall Snapmaker Orca V${PRODUCT_VERSION} and all of its components?" IDYES snap_confirm_done
     Quit
     snap_confirm_done:
 
@@ -420,9 +420,9 @@ Section "Uninstall"
     DetailPrint "Uninstalling ${PRODUCT_DISPLAY_NAME}..."
 
     DetailPrint "Checking for running processes..."
-    nsExec::ExecToLog 'taskkill /F /IM snapmaker-orca-insiders.exe /T'
+    nsExec::ExecToLog 'taskkill /F /IM snapmaker-orca.exe /T'
     Pop $0
-    nsExec::ExecToLog 'taskkill /F /IM Snapmaker_Orca_Insiders.exe /T'
+    nsExec::ExecToLog 'taskkill /F /IM Snapmaker_Orca.exe /T'
     Pop $0
     Sleep 500
 
@@ -484,17 +484,17 @@ Section "Uninstall"
         StrCmp "$R0" "$PROGRAMFILES64" snap_install_dir_unsafe
         StrCmp "$R0" "$PROGRAMFILES" snap_install_dir_unsafe
         StrCmp "$R0" "$INSTDIR" snap_install_dir_do_delete
-        StrCmp "$R0" "$PROGRAMFILES64\Snapmaker_Orca_Insiders" snap_install_dir_do_delete
-        IfFileExists "$R0\snapmaker-orca-insiders.exe" snap_install_dir_do_delete
-        IfFileExists "$R0\Snapmaker_Orca_Insiders.exe" snap_install_dir_do_delete
+        StrCmp "$R0" "$PROGRAMFILES64\Snapmaker_Orca" snap_install_dir_do_delete
+        IfFileExists "$R0\snapmaker-orca.exe" snap_install_dir_do_delete
+        IfFileExists "$R0\Snapmaker_Orca.exe" snap_install_dir_do_delete
         Goto snap_install_dir_unsafe
     snap_install_dir_unsafe:
         IfSilent snap_install_dir_done
         StrCmp $LANGUAGE ${LANG_SIMPCHINESE} 0 snap_install_dir_unsafe_en
-        MessageBox MB_OK|MB_ICONEXCLAMATION "安装目录不可信（盘根、Program Files 根目录或不是 Snapmaker Orca Insiders 的安装目录），已跳过删除。请手动删除该目录。"
+        MessageBox MB_OK|MB_ICONEXCLAMATION "安装目录不可信（盘根、Program Files 根目录或不是 Snapmaker Orca 的安装目录），已跳过删除。请手动删除该目录。"
         Goto snap_install_dir_done
     snap_install_dir_unsafe_en:
-        MessageBox MB_OK|MB_ICONEXCLAMATION "The installation directory is not safe to remove (a drive root, the Program Files root, or not a Snapmaker Orca Insiders install), so it was left in place. Please delete it manually."
+        MessageBox MB_OK|MB_ICONEXCLAMATION "The installation directory is not safe to remove (a drive root, the Program Files root, or not a Snapmaker Orca install), so it was left in place. Please delete it manually."
         Goto snap_install_dir_done
     snap_install_dir_do_delete:
         SetOutPath "$TEMP"
@@ -511,10 +511,10 @@ Section "Uninstall"
     ; at runtime, the installer only writes the machine-wide one.
     DetailPrint "Removing registry entries..."
     SetRegView 64
-    DeleteRegKey HKLM "Software\Classes\snapmaker-orca-insiders"
-    DeleteRegKey HKLM "Software\Classes\Snapmaker_Orca_Insiders"
-    DeleteRegKey HKCU "Software\Classes\snapmaker-orca-insiders"
-    DeleteRegKey HKCU "Software\Classes\Snapmaker_Orca_Insiders"
+    DeleteRegKey HKLM "Software\Classes\snapmaker-orca"
+    DeleteRegKey HKLM "Software\Classes\Snapmaker_Orca"
+    DeleteRegKey HKCU "Software\Classes\snapmaker-orca"
+    DeleteRegKey HKCU "Software\Classes\Snapmaker_Orca"
 
     ; ARP and vendor keys for both registration names, then the
     ; vendor parent key when it is left empty.
@@ -573,21 +573,14 @@ Function GetDisplayVersion
     snap_display_version_end:
 FunctionEnd
 
-; Prevent overwriting locked DLLs when snapmaker-orca-insiders (or legacy Snapmaker_Orca_Insiders.exe) is still running.
+; Prevent overwriting locked DLLs when snapmaker-orca (or legacy Snapmaker_Orca.exe) is still running.
 Function EnsureSnapmakerNotRunning
-  IfFileExists "$INSTDIR\snapmaker-orca.exe" stable_install
-  IfFileExists "$INSTDIR\Snapmaker_Orca.exe" stable_install check_insiders
-stable_install:
-  MessageBox MB_OK|MB_ICONSTOP "Snapmaker Orca is installed here. Choose a separate folder for Insiders." /SD IDOK
-  SetErrorLevel 2
-  Abort
-check_insiders:
     snapmaker_check_loop:
-        nsExec::Exec 'cmd.exe /c tasklist /FO CSV /NH /FI "IMAGENAME eq snapmaker-orca-insiders.exe" 2>nul | find /i "snapmaker-orca-insiders.exe" >nul'
+        nsExec::Exec 'cmd.exe /c tasklist /FI "IMAGENAME eq snapmaker-orca.exe" 2>nul | find /i "snapmaker-orca.exe" >nul'
         Pop $0
         IntCmp $0 0 snapmaker_in_use snapmaker_try_legacy snapmaker_try_legacy
     snapmaker_try_legacy:
-        nsExec::Exec 'cmd.exe /c tasklist /FO CSV /NH /FI "IMAGENAME eq Snapmaker_Orca_Insiders.exe" 2>nul | find /i "Snapmaker_Orca_Insiders.exe" >nul'
+        nsExec::Exec 'cmd.exe /c tasklist /FI "IMAGENAME eq Snapmaker_Orca.exe" 2>nul | find /i "Snapmaker_Orca.exe" >nul'
         Pop $0
         IntCmp $0 0 snapmaker_in_use snapmaker_idle snapmaker_idle
     snapmaker_in_use:
@@ -597,10 +590,10 @@ check_insiders:
         Quit
     snapmaker_prompt:
         StrCmp $LANGUAGE ${LANG_SIMPCHINESE} 0 snapmaker_prompt_en
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Snapmaker Orca Insiders 仍在运行。$\n请关闭程序后点击重试继续，或点击取消退出安装程序。" IDRETRY snapmaker_check_loop
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Snapmaker Orca 仍在运行。$\n请关闭程序后点击重试继续，或点击取消退出安装程序。" IDRETRY snapmaker_check_loop
         Goto snapmaker_prompt_done
     snapmaker_prompt_en:
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Snapmaker Orca Insiders is still running.$\nClose the program, then click Retry to continue, or Cancel to exit the installer." IDRETRY snapmaker_check_loop
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Snapmaker Orca is still running.$\nClose the program, then click Retry to continue, or Cancel to exit the installer." IDRETRY snapmaker_check_loop
     snapmaker_prompt_done:
         Abort
     snapmaker_idle:
@@ -629,9 +622,9 @@ Function FindExistingUninstaller
     StrCpy $R8 "$INSTDIR\Uninstall.exe"
     Goto find_uninst_have_str
     find_uninst_check_app:
-        IfFileExists "$INSTDIR\snapmaker-orca-insiders.exe" find_uninst_have_existing find_uninst_check_legacy
+        IfFileExists "$INSTDIR\snapmaker-orca.exe" find_uninst_have_existing find_uninst_check_legacy
     find_uninst_check_legacy:
-        IfFileExists "$INSTDIR\Snapmaker_Orca_Insiders.exe" find_uninst_have_existing find_uninst_done
+        IfFileExists "$INSTDIR\Snapmaker_Orca.exe" find_uninst_have_existing find_uninst_done
     find_uninst_have_existing:
         ; Application found without a registered uninstaller: still an upgrade, and
         ; the removal step is skipped because $R9 stays empty.
@@ -699,13 +692,13 @@ FunctionEnd
 
 Function un.SnapmakerUninstallFinishCreate
   StrCmp $LANGUAGE ${LANG_SIMPCHINESE} 0 SnapmakerFin_l10n_en
-  StrCpy $SnapmakerFinTitle "Snapmaker Orca Insiders V${PRODUCT_VERSION} 已成功从本机卸载。"
+  StrCpy $SnapmakerFinTitle "Snapmaker Orca V${PRODUCT_VERSION} 已成功从本机卸载。"
   StrCpy $SnapmakerFinText "点击【完成】关闭卸载程序"
   StrCpy $SnapmakerFinCheckboxText "删除个人数据"
   SendMessage $mui.Button.Next ${WM_SETTEXT} 0 "STR:完成(&F)"
   Goto SnapmakerFin_l10n_done
 SnapmakerFin_l10n_en:
-  StrCpy $SnapmakerFinTitle "Snapmaker Orca Insiders V${PRODUCT_VERSION} has been successfully uninstalled from this computer."
+  StrCpy $SnapmakerFinTitle "Snapmaker Orca V${PRODUCT_VERSION} has been successfully uninstalled from this computer."
   StrCpy $SnapmakerFinText "Click Finish to close the uninstaller"
   StrCpy $SnapmakerFinCheckboxText "Delete personal data"
   SendMessage $mui.Button.Next ${WM_SETTEXT} 0 "STR:&Finish"
@@ -831,8 +824,8 @@ FunctionEnd
 ; so upgrades never touch user data.
 Function un.SnapmakerDeleteUserData
   SetShellVarContext current
-  RMDir /r "$LOCALAPPDATA\Snapmaker_Orca_Insiders"
-  RMDir /r "$APPDATA\Snapmaker_Orca_Insiders"
+  RMDir /r "$LOCALAPPDATA\Snapmaker_Orca"
+  RMDir /r "$APPDATA\Snapmaker_Orca"
 FunctionEnd
 
 ; Called when "Delete personal data" is NOT checked: partial cleanup -- delete
@@ -841,7 +834,7 @@ FunctionEnd
 ; page leave callback -- never in silent (/S) runs, so upgrades never touch user data.
 Function un.SnapmakerDeletePartUserData
   SetShellVarContext current
-  StrCpy $R0 "$LOCALAPPDATA\Snapmaker_Orca_Insiders"
+  StrCpy $R0 "$LOCALAPPDATA\Snapmaker_Orca"
   IfFileExists "$R0\*.*" 0 SnapmakerDelPart_done
   FindFirst $R1 $R2 "$R0\*.*"
   StrCmp $R2 "" SnapmakerDelPart_close

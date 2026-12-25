@@ -282,11 +282,11 @@ echo Step 2: Verify build output
 echo ============================================
 
 set "BUILD_EXE="
-if exist "%INSTALL_DIR%\snapmaker-orca-insiders.exe" (
-    set "BUILD_EXE=%INSTALL_DIR%\snapmaker-orca-insiders.exe"
+if exist "%INSTALL_DIR%\snapmaker-orca.exe" (
+    set "BUILD_EXE=%INSTALL_DIR%\snapmaker-orca.exe"
     echo [OK] Found: !BUILD_EXE!
 ) else (
-    echo [Error] snapmaker-orca-insiders.exe not found in %INSTALL_DIR%
+    echo [Error] snapmaker-orca.exe not found in %INSTALL_DIR%
     echo Build may have failed or install step was not run.
     exit /b 1
 )

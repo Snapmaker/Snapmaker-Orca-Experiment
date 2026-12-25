@@ -118,7 +118,7 @@ boost::filesystem::path cli_data_dir()
 #endif
     if (base.empty())
         return boost::filesystem::path{Slic3r::data_dir()} / "snapmaker_control" / "data";
-    return base / "Snapmaker_Orca_Insiders" / "snapmaker_control" / "data";
+    return base / "Snapmaker_Orca" / "snapmaker_control" / "data";
 }
 
 boost::filesystem::path shared_cli_lock_path() { return cli_data_dir() / "snapmaker_control.lock"; }

@@ -236,9 +236,6 @@ namespace instance_check_internal
 
 #elif defined(__linux__)
 
-    static constexpr char dbus_interface_prefix[] = "com.snapmaker.snapmaker_orca_insiders.InstanceCheck.Object";
-    static constexpr char dbus_path_prefix[]      = "/com/snapmaker/snapmaker_orca_insiders/InstanceCheck/Object";
-
 	static bool  send_message(const std::string &message_text, const std::string &version)
 	{
 		/*std::string v(version);
@@ -253,9 +250,12 @@ namespace instance_check_internal
 			DBusError 		err;
 			dbus_uint32_t 	serial = 0;
 			const char* sigval = message_text.c_str();
-            const std::string interface_name = dbus_interface_prefix + version;
-            const std::string method_name    = "AnotherInstance";
-            const std::string object_name    = dbus_path_prefix + version;
+			//std::string		interface_name = "com.prusa3d.prusaslicer.InstanceCheck";
+			std::string		interface_name = "com.snapmaker.snapmaker-orca.InstanceCheck.Object" + version;
+			std::string   	method_name = "AnotherInstance";
+			//std::string		object_name = "/com/prusa3d/prusaslicer/InstanceCheck";
+			std::string		object_name = "/com/softfever3d/Snapmaker_Orca/InstanceCheck/Object" + version;
+
 
 			// initialise the error value
 			dbus_error_init(&err);
@@ -515,10 +515,8 @@ void OtherInstanceMessageHandler::handle_message(const std::string& message)
 
 	std::vector<boost::filesystem::path> paths;
 	std::vector<std::string> downloads;
-    boost::regex                         re(R"(^(snapmaker-orca-insiders|Snapmaker_Orca_Insiders|)"
-                                            R"(snapmaker-orca|Snapmaker_Orca|prusaslicer|cura|bambustudio):\/\/open[\/]?\?file=)",
-                                            boost::regbase::icase);
-    boost::regex re2(R"(^(bambustudioopen):\/\/)", boost::regex::icase);
+	boost::regex re(R"(^(snapmaker-orca|Snapmaker_Orca|prusaslicer|cura|bambustudio):\/\/open[\/]?\?file=)", boost::regbase::icase);
+	boost::regex re2(R"(^(bambustudioopen):\/\/)", boost::regex::icase);
 	boost::smatch results;
 
 	// Skip the first argument, it is the path to the slicer executable.
@@ -554,10 +552,10 @@ void OtherInstanceMessageHandler::handle_message_other_closed()
 namespace MessageHandlerDBusInternal
 {
 	//reply to introspect makes our DBus object visible for other programs like D-Feet
-	static void respond_to_introspect(DBusConnection *connection, DBusMessage *request, const std::string &interface_name)
+	static void respond_to_introspect(DBusConnection *connection, DBusMessage *request) 
 	{
     	DBusMessage *reply;
-	    const std::string xml =
+	    const char  *introspection_data =
 	        " <!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" "
 	        "\"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">"
 	        " <!-- dbus-sharp 0.8.1 -->"
@@ -567,14 +565,13 @@ namespace MessageHandlerDBusInternal
 	        "       <arg name=\"data\" direction=\"out\" type=\"s\" />"
 	        "     </method>"
 	        "   </interface>"
-	        "   <interface name=\"" + interface_name + "\">"
+	        "   <interface name=\"com.snapmaker.snapmaker-orca.InstanceCheck\">"
 	        "     <method name=\"AnotherInstance\">"
 	        "       <arg name=\"data\" direction=\"in\" type=\"s\" />"
 	        "     </method>"
 	        "   </interface>"
 	        " </node>";
 	     
-	    const char *introspection_data = xml.c_str();
 	    reply = dbus_message_new_method_return(request);
 	    dbus_message_append_args(reply, DBUS_TYPE_STRING, &introspection_data, DBUS_TYPE_INVALID);
 	    dbus_connection_send(connection, reply, NULL);
@@ -606,10 +603,10 @@ namespace MessageHandlerDBusInternal
 	{
 		const char* interface_name = dbus_message_get_interface(message);
 	    const char* member_name    = dbus_message_get_member(message);
-        const std::string our_interface = instance_check_internal::dbus_interface_prefix + wxGetApp().get_instance_hash_string();
-        BOOST_LOG_TRIVIAL(trace) << "DBus message received: interface: " << interface_name << ", member: " << member_name;
+	    std::string our_interface  = "com.snapmaker.snapmaker-orca.InstanceCheck.Object" + wxGetApp().get_instance_hash_string();
+	    BOOST_LOG_TRIVIAL(trace) << "DBus message received: interface: " << interface_name << ", member: " << member_name;
 	    if (0 == strcmp("org.freedesktop.DBus.Introspectable", interface_name) && 0 == strcmp("Introspect", member_name)) {		
-	        respond_to_introspect(connection, message, our_interface);
+	        respond_to_introspect(connection, message);
 	        return DBUS_HANDLER_RESULT_HANDLED;
 	    } else if (0 == strcmp(our_interface.c_str(), interface_name) && 0 == strcmp("AnotherInstance", member_name)) {
 	        handle_method_another_instance(connection, message);
@@ -625,9 +622,9 @@ void OtherInstanceMessageHandler::listen()
     DBusError 			 err;
     int 				 name_req_val;
     DBusObjectPathVTable vtable;
-    const std::string instance_hash  = wxGetApp().get_instance_hash_string();
-    const std::string interface_name = instance_check_internal::dbus_interface_prefix + instance_hash;
-    const std::string object_name    = instance_check_internal::dbus_path_prefix + instance_hash;
+    std::string 		 instance_hash  = wxGetApp().get_instance_hash_string();
+	std::string			 interface_name = "com.snapmaker.snapmaker-orca.InstanceCheck.Object" + instance_hash;
+    std::string			 object_name 	= "/com/softfever3d/Snapmaker_Orca/InstanceCheck/Object" + instance_hash;
 
     //BOOST_LOG_TRIVIAL(debug) << "init dbus listen " << interface_name << " " << object_name;
     dbus_error_init(&err);

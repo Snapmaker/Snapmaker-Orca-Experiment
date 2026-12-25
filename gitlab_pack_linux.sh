@@ -301,10 +301,9 @@ if [[ ! -f "$REPO_DIR/version.inc" ]]; then
 fi
 
 APP_KEY="$(grep 'set(SLIC3R_APP_KEY' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
-APPIMAGE_ID="$(grep 'set(SLIC3R_APPIMAGE_ID' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
 VER_PURE="$(grep 'set(Snapmaker_VERSION' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
-if [[ -z "$APP_KEY" || -z "$APPIMAGE_ID" || -z "$VER_PURE" ]]; then
-    echo -e "${RED}Cannot parse SLIC3R_APP_KEY / SLIC3R_APPIMAGE_ID / Snapmaker_VERSION${NC}"
+if [[ -z "$APP_KEY" || -z "$VER_PURE" ]]; then
+    echo -e "${RED}Cannot parse SLIC3R_APP_KEY / Snapmaker_VERSION${NC}"
     exit 1
 fi
 
@@ -320,7 +319,7 @@ if [[ -n "$ARTIFACT_LABEL" ]]; then
     NAME_SUFFIX="_${ARTIFACT_LABEL}"
 fi
 VER="V${VER_PURE}"
-APP_CMD="snapmaker-orca-insiders"
+APP_CMD="snapmaker-orca"
 
 APPIMAGE_NAME="Snapmaker_Orca_Linux_${VER}${NAME_SUFFIX}.AppImage"
 FLATPAK_BUNDLE_NAME="Snapmaker_Orca-Linux-flatpak_${VER}${NAME_SUFFIX}_${ARCH}.flatpak"
@@ -492,15 +491,15 @@ EOF
     mv "${APP_CMD}" AppRun
     chmod +x AppRun
 
-    cp "$ICON_SRC" "${APPIMAGE_ID}.png"
+    cp "resources/images/${APP_KEY}_192px.png" "${APP_KEY}.png"
     mkdir -p "usr/share/icons/hicolor/192x192/apps"
-    cp "$ICON_SRC" "usr/share/icons/hicolor/192x192/apps/${APPIMAGE_ID}.png"
+    cp "resources/images/${APP_KEY}_192px.png" "usr/share/icons/hicolor/192x192/apps/${APP_KEY}.png"
 
-    cat > "${APPIMAGE_ID}.desktop" <<EOF
+    cat > "${APP_KEY}.desktop" <<EOF
 [Desktop Entry]
-Name=Snapmaker Orca Insiders
+Name=${APP_KEY}
 Exec=AppRun %F
-Icon=${APPIMAGE_ID}
+Icon=${APP_KEY}
 Type=Application
 Categories=Utility;
 MimeType=model/stl;application/vnd.ms-3mfdocument;application/prs.wavefront-obj;application/x-amf;
@@ -511,18 +510,20 @@ EOF
     APPIMAGE_RUNTIME_ABS="$(cd .. && pwd)/$(basename "$APPIMAGE_RUNTIME_CACHE")"
 
     echo -e "${BLUE}Running appimagetool ...${NC}"
-    local TOOL_ARGS=(--runtime-file "$APPIMAGE_RUNTIME_ABS" . "$APPIMAGE_NAME")
+    local TOOL_ARGS=(--runtime-file "$APPIMAGE_RUNTIME_ABS" .)
     if [[ "$APPIMAGETOOL_USE_EXTRACT" == true ]]; then
         "$APPIMAGETOOL_ABS" --appimage-extract-and-run "${TOOL_ARGS[@]}"
     else
         "$APPIMAGETOOL_ABS" "${TOOL_ARGS[@]}"
     fi
 
-    if [[ ! -f "$APPIMAGE_NAME" ]]; then
-        echo -e "${RED}appimagetool did not produce $APPIMAGE_NAME${NC}"
+    local GENERATED="${APP_KEY}-${ARCH}.AppImage"
+    if [[ ! -f "$GENERATED" ]]; then
+        echo -e "${RED}appimagetool did not produce $GENERATED${NC}"
         popd >/dev/null
         exit 1
     fi
+    mv -f "$GENERATED" "${APPIMAGE_NAME}"
     chmod +x "${APPIMAGE_NAME}"
     popd >/dev/null
 
@@ -698,11 +699,11 @@ pack_flatpak() {
     cmake -P "$REPO_DIR/cmake/Sync3mfEngine.cmake" || return 1
     stage_snapmaker_control
 
-    local MANIFEST_REL="scripts/flatpak/com.snapmaker.snapmaker_orca_insiders.gitlab.yml"
+    local MANIFEST_REL="scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.gitlab.yml"
     local MANIFEST="$REPO_DIR/$MANIFEST_REL"
     if [[ ! -f "$MANIFEST" ]]; then
         echo -e "${YELLOW}GitLab manifest not found; fallback to original${NC}"
-        MANIFEST_REL="scripts/flatpak/com.snapmaker.snapmaker_orca_insiders.yml"
+        MANIFEST_REL="scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.yml"
         MANIFEST="$REPO_DIR/$MANIFEST_REL"
     fi
     if [[ ! -f "$MANIFEST" ]]; then
@@ -802,7 +803,7 @@ pack_flatpak() {
 
     export FLATPAK_BUILDER_N_JOBS="$FLATPAK_JOBS"
 
-    FLATPAK_LOCAL_MANIFEST_REL="scripts/flatpak/com.snapmaker.snapmaker_orca_insiders.local.yml"
+    FLATPAK_LOCAL_MANIFEST_REL="scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.local.yml"
     FLATPAK_LOCAL_MANIFEST="${REPO_DIR}/${FLATPAK_LOCAL_MANIFEST_REL}"
     FLATPAK_LOCAL_STUBS_DIR="${REPO_DIR}/scripts/flatpak/pack-local-stubs"
 
@@ -977,5 +978,5 @@ fi
 if [[ "$FORMAT" != "appimage" ]]; then
     echo -e "Flatpak:   ${GREEN}$(du -h "${OUTPUT_DIR}/${FLATPAK_BUNDLE_NAME}" 2>/dev/null | cut -f1 || echo '-')${NC}  ${OUTPUT_DIR}/${FLATPAK_BUNDLE_NAME}"
     echo -e "Install:   ${BLUE}flatpak install --user ./${FLATPAK_BUNDLE_NAME}${NC}"
-    echo -e "Run:       ${BLUE}flatpak run com.snapmaker.snapmaker_orca_insiders${NC}"
+    echo -e "Run:       ${BLUE}flatpak run io.github.Snapmaker.Snapmaker_Orca${NC}"
 fi

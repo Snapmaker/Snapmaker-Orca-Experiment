@@ -27,7 +27,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="$PROJECT_DIR/build/$ARCH"
 APP_NAME="Snapmaker_Orca"
-APP_NAME_EX="Snapmaker Orca Insiders"
+APP_NAME_EX="Snapmaker Orca"
 DMG_NAME="Snapmaker_Orca_${ARCH}.dmg"
 
 ENTITLEMENTS="$PROJECT_DIR/scripts/disable_validation.entitlements"
@@ -108,8 +108,8 @@ else
     # Also check the display name with a space
     if [ -z "$SOURCE_APP" ]; then
         for possible_path in \
-            "$BUILD_DIR/src/Release/Snapmaker Orca Insiders.app" \
-            "$BUILD_DIR/Snapmaker_Orca/Snapmaker Orca Insiders.app"
+            "$BUILD_DIR/src/Release/Snapmaker Orca.app" \
+            "$BUILD_DIR/Snapmaker_Orca/Snapmaker Orca.app"
         do
             if [ -d "$possible_path" ]; then
                 SOURCE_APP="$possible_path"
@@ -388,7 +388,7 @@ rm -rf "$DMG_CONTENT_DIR"
 mkdir -p "$DMG_CONTENT_DIR"
 rm -rf "$DMG_CONTENT_DIR/.fseventsd" 2>/dev/null || true
 
-# Copy the app (display name Snapmaker Orca Insiders.app) and add an Applications symlink (same as CI)
+# Copy the app (display name Snapmaker Orca.app) and add an Applications symlink (same as CI)
 echo "Preparing DMG contents..."
 cp -R "$FINAL_APP" "$DMG_CONTENT_DIR/$APP_NAME_EX.app"
 # Clear xattrs on DMG contents (important to avoid Gatekeeper issues)
@@ -432,7 +432,7 @@ if ! hdiutil create \
     echo "Retrying with an alternate volume name..."
 
     # Fallback volume name must not share the Snapmaker prefix with
-    # Snapmaker Orca Insiders.app; that prefix triggers the macOS 26.2 restriction
+    # Snapmaker Orca.app; that prefix triggers the macOS 26.2 restriction
     # on /Volumes paths.
     TEMP_VOLNAME="orca_dmg_$$"
     if hdiutil create \

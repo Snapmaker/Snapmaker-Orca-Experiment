@@ -116,7 +116,7 @@ jobs:
         SNAP_LOG_PUBLIC_HMAC_SECRET: ${{ secrets.SNAP_LOG_PUBLIC_HMAC_SECRET }}
       with:
         bundle: Snapmaker_Orca-Linux-flatpak_${{ env.ver }}_${{ matrix.variant.arch }}.flatpak
-        manifest-path: scripts/flatpak/com.snapmaker.snapmaker_orca_insiders.yml
+        manifest-path: scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.yml
         # App-only bundle (~140MB). Runtime org.gnome.Platform//49 is pulled from Flathub at install time.
         repository-url: https://flathub.org/repo/flathub.flatpakrepo
         repository-name: flathub
