@@ -126,11 +126,7 @@ boost::filesystem::path cli_data_dir()
 #endif
     if (base.empty())
         return boost::filesystem::path{Slic3r::data_dir()} / "snapmaker_control" / "data";
-#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
     return base / SLIC3R_APP_KEY / "snapmaker_control" / "data";
-#else
-    return base / "Snapmaker_Orca" / "snapmaker_control" / "data";
-#endif
 }
 
 boost::filesystem::path shared_cli_lock_path() { return cli_data_dir() / "snapmaker_control.lock"; }
@@ -1061,17 +1057,9 @@ std::string_view ConnectionProcessManager::cli_executable_name()
 {
 #if defined(_WIN32)
 #if defined(_M_X64) || defined(__x86_64__)
-#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
     return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_x64.exe";
-#else
-    return "snapmaker_control_windows_x64.exe";
-#endif
 #elif defined(_M_ARM64) || defined(__aarch64__)
-#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
     return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_arm64.exe";
-#else
-    return "snapmaker_control_windows_arm64.exe";
-#endif
 #else
 #error "unsupported Windows architecture for the snapmaker_control CLI"
 #endif
@@ -1229,6 +1217,18 @@ ConnectionProcessManager::ProcessRunner ConnectionProcessManager::default_runner
                                 << ", arguments=" << format_arguments(arguments);
 
         try {
+            auto launch_default = [&]() {
+#ifdef _WIN32
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null,
+                                              boost::process::windows::create_no_window, launch_error);
+#else
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null, launch_error);
+#endif
+            };
 #if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
             const std::string variant_data_dir = Slic3r::data_dir();
             if (!variant_data_dir.empty()) {
@@ -1256,26 +1256,10 @@ ConnectionProcessManager::ProcessRunner ConnectionProcessManager::default_runner
                                               env, launch_error);
 #endif
             } else {
-#ifdef _WIN32
-                child = boost::process::child(config.executable, boost::process::args = arguments,
-                                              boost::process::std_out > stdout_pipe,
-                                              boost::process::std_err > boost::process::null,
-                                              boost::process::windows::create_no_window, launch_error);
-#else
-                child = boost::process::child(config.executable, boost::process::args = arguments,
-                                              boost::process::std_out > stdout_pipe,
-                                              boost::process::std_err > boost::process::null, launch_error);
-#endif
+                launch_default();
             }
 #else
-#ifdef _WIN32
-            child = boost::process::child(config.executable, boost::process::args = arguments, boost::process::std_out > stdout_pipe,
-                                          boost::process::std_err > boost::process::null, boost::process::windows::create_no_window,
-                                          launch_error);
-#else
-            child = boost::process::child(config.executable, boost::process::args = arguments, boost::process::std_out > stdout_pipe,
-                                          boost::process::std_err > boost::process::null, launch_error);
-#endif
+            launch_default();
 #endif
         } catch (const std::exception& exception) {
             result.launch_failed = true;
