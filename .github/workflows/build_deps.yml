@@ -71,8 +71,11 @@ jobs:
           [[ "$url" =~ ^https://github[.]com/opencv/opencv/archive/refs/tags/[0-9.]+[.]tar[.]gz$ ]] || exit 0
           digest=$(awk '$1 == "URL_HASH" { sub(/^SHA256=/, "", $2); sub(/\r$/, "", $2); print $2; exit }' "$recipe")
           archive="deps/DL_CACHE/OpenCV/${url##*/}"
-          curl --fail --location --retry 5 --retry-delay 30 --retry-max-time 300 \
-            --create-dirs --output "$archive" "$url"
+          mkdir -p deps/DL_CACHE/OpenCV
+          if ! curl --fail --location --retry 2 --retry-delay 30 --output "$archive" "$url"; then
+            curl --fail --location --retry 3 --retry-delay 30 --output "$archive" \
+              "https://sources.buildroot.net/opencv4/opencv4-${url##*/}"
+          fi
           actual=$(cmake -E sha256sum "$archive" | cut -d ' ' -f1)
           [[ "$actual" == "$digest" ]] || { echo "::error::OpenCV archive checksum mismatch"; exit 1; }
 
