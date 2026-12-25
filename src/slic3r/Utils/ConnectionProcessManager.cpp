@@ -1,4 +1,5 @@
 #include "ConnectionProcessManager.hpp"
+#include "common_func/AppIdentity.hpp"
 #include "macos/ConnectionCliIdentity.hpp"
 
 #undef pid_t
@@ -13,6 +14,8 @@
 #include <nlohmann/json.hpp>
 
 #ifdef _WIN32
+#include <boost/nowide/convert.hpp>
+#include <boost/process/env.hpp>
 #include <boost/process/windows.hpp>
 #include <boost/algorithm/string.hpp>
 #include <winsock2.h>
@@ -1031,9 +1034,17 @@ std::string_view ConnectionProcessManager::cli_executable_name()
 {
 #if defined(_WIN32)
 #if defined(_M_X64) || defined(__x86_64__)
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_x64.exe";
+#else
     return "snapmaker_control_windows_x64.exe";
+#endif
 #elif defined(_M_ARM64) || defined(__aarch64__)
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_arm64.exe";
+#else
     return "snapmaker_control_windows_arm64.exe";
+#endif
 #else
 #error "unsupported Windows architecture for the snapmaker_control CLI"
 #endif
@@ -1191,6 +1202,45 @@ ConnectionProcessManager::ProcessRunner ConnectionProcessManager::default_runner
                                 << ", arguments=" << format_arguments(arguments);
 
         try {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+            const std::string variant_data_dir = Slic3r::data_dir();
+            if (!variant_data_dir.empty()) {
+                const std::string variant_conf_path =
+                    (boost::filesystem::path{variant_data_dir} / (SLIC3R_APP_KEY ".conf")).string();
+#ifdef _WIN32
+                auto env = boost::this_process::wenvironment();
+                env[L"SNAPMKER_ORCA_DATA_DIR"]  = boost::nowide::widen(variant_data_dir);
+                env[L"SNAPMAKER_ORCA_DATA_DIR"] = boost::nowide::widen(variant_data_dir);
+                env[L"SNAPMKER_ORCA_CONF"]      = boost::nowide::widen(variant_conf_path);
+                env[L"SNAPMAKER_ORCA_CONF"]     = boost::nowide::widen(variant_conf_path);
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null,
+                                              env, boost::process::windows::create_no_window, launch_error);
+#else
+                auto env = boost::this_process::environment();
+                env["SNAPMKER_ORCA_DATA_DIR"]  = variant_data_dir;
+                env["SNAPMAKER_ORCA_DATA_DIR"] = variant_data_dir;
+                env["SNAPMKER_ORCA_CONF"]      = variant_conf_path;
+                env["SNAPMAKER_ORCA_CONF"]     = variant_conf_path;
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null,
+                                              env, launch_error);
+#endif
+            } else {
+#ifdef _WIN32
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null,
+                                              boost::process::windows::create_no_window, launch_error);
+#else
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null, launch_error);
+#endif
+            }
+#else
 #ifdef _WIN32
             child = boost::process::child(config.executable, boost::process::args = arguments, boost::process::std_out > stdout_pipe,
                                           boost::process::std_err > boost::process::null, boost::process::windows::create_no_window,
@@ -1198,6 +1248,7 @@ ConnectionProcessManager::ProcessRunner ConnectionProcessManager::default_runner
 #else
             child = boost::process::child(config.executable, boost::process::args = arguments, boost::process::std_out > stdout_pipe,
                                           boost::process::std_err > boost::process::null, launch_error);
+#endif
 #endif
         } catch (const std::exception& exception) {
             result.launch_failed = true;

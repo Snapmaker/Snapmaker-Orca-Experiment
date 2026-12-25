@@ -1,6 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "slic3r/Utils/ConnectionProcessManager.hpp"
+#if __has_include("common_func/AppIdentity.hpp")
+#include "common_func/AppIdentity.hpp"
+#endif
 
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
@@ -89,9 +92,17 @@ TEST_CASE("ConnectionProcessManager selects the platform-specific CLI executable
 {
 #if defined(_WIN32)
 #if defined(_M_X64) || defined(__x86_64__)
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    constexpr std::string_view expected = SNAPMAKER_CONTROL_CLI_PREFIX "_windows_x64.exe";
+#else
     constexpr std::string_view expected = "snapmaker_control_windows_x64.exe";
+#endif
 #elif defined(_M_ARM64) || defined(__aarch64__)
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    constexpr std::string_view expected = SNAPMAKER_CONTROL_CLI_PREFIX "_windows_arm64.exe";
+#else
     constexpr std::string_view expected = "snapmaker_control_windows_arm64.exe";
+#endif
 #else
 #error "unsupported Windows architecture for the snapmaker_control CLI"
 #endif

@@ -11,6 +11,7 @@
 #include "slic3r/GUI/TaskManager.hpp"
 #include "format.hpp"
 #include "common_func/common_func.hpp"
+#include "libslic3r/LegacyConfigMigration.hpp"
 #include "Downloader.hpp"
 
 #include "slic3r/GUI/WebUrlDialog.hpp"
@@ -1204,7 +1205,11 @@ void GUI_App::post_init()
             std::string network_ver = Slic3r::NetworkAgent::get_version();
             bool        sys_preset  = app_config->get("sync_system_preset") == "true";
             this->preset_updater->sync(http_url, language, network_ver, sys_preset ? preset_bundle : nullptr);
+#if !SNAPMAKER_DISABLE_APP_UPDATE_CHECK
             this->request_version_from_config(false, false);
+#else
+            BOOST_LOG_TRIVIAL(info) << "Variant build: skipping automatic app version check on startup";
+#endif
 
         });
     }
@@ -2221,6 +2226,7 @@ void GUI_App::init_app_config()
 	// Windows : "C:\Users\username\AppData\Roaming\Slic3r" or "C:\Documents and Settings\username\Application Data\Slic3r"
 	// Mac : "~/Library/Application Support/Slic3r"
 
+    bool is_portable_datadir = false;
     if (data_dir().empty()) {
         // Orca: check if data_dir folder exists in application folder use it if it exists
         // Note:wxStandardPaths::Get().GetExecutablePath() return following paths
@@ -2235,6 +2241,7 @@ void GUI_App::init_app_config()
 #endif
         boost::filesystem::path app_data_dir_path = _app_folder / "data_dir";
         if (boost::filesystem::exists(app_data_dir_path)) {
+            is_portable_datadir = true;
             set_data_dir(app_data_dir_path.string());
         }
         else{
@@ -2282,6 +2289,10 @@ void GUI_App::init_app_config()
         app_config = new AppConfig();
         //app_config = new AppConfig(is_editor() ? AppConfig::EAppMode::Editor : AppConfig::EAppMode::GCodeViewer);
 
+    // One-time unidirectional migration of user presets and sanitized config from official Snapmaker_Orca
+    // when running an isolated variant build (no-op for official builds, --datadir, or portable mode).
+    Slic3r::maybe_migrate_legacy_config(Slic3r::data_dir(), m_datadir_redefined, is_portable_datadir);
+
     m_config_corrupted = false;
 	// load settings
 	m_app_conf_exists = app_config->exists();
@@ -2296,7 +2307,7 @@ void GUI_App::init_app_config()
         m_last_config_version = app_config->orig_version();//parse_semver_from_ini(app_config->config_path());
     }
     else {
-#ifdef _WIN32
+#if defined(_WIN32) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         // update associate files from registry information
         if (is_associate_files(L"3mf")) {
             app_config->set("associate_3mf", "true");
@@ -2307,7 +2318,7 @@ void GUI_App::init_app_config()
         if (is_associate_files(L"step") && is_associate_files(L"stp")) {
             app_config->set("associate_step", "true");
         }
-#endif // _WIN32
+#endif // _WIN32 && !SNAPMAKER_IS_VARIANT_BUILD
     }
     MixedFilamentManager::set_auto_generate_enabled(app_config->get_bool("auto_generate_gradients"));
     set_logging_level(Slic3r::level_string_to_boost(app_config->get("log_severity_level")));
@@ -2330,7 +2341,7 @@ std::map<std::string, std::string> GUI_App::get_extra_header()
 {
     std::map<std::string, std::string> extra_headers;
     extra_headers.insert(std::make_pair("X-BBL-Client-Type", "slicer"));
-    extra_headers.insert(std::make_pair("X-BBL-Client-Name", SLIC3R_APP_NAME));
+    extra_headers.insert(std::make_pair("X-BBL-Client-Name", SLIC3R_HTTP_CLIENT_NAME));
     extra_headers.insert(std::make_pair("X-BBL-Client-Version", VersionInfo::convert_full_version(SLIC3R_VERSION)));
 #if defined(__WINDOWS__)
 #ifdef _M_X64
@@ -2870,7 +2881,7 @@ bool GUI_App::on_init_inner()
     profiler.mark("copy_older_config_if_needed");
 
     if (is_editor()) {
-#ifdef __WXMSW__
+#if defined(__WXMSW__) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         if (app_config->get("associate_3mf") == "true")
             associate_files(L"3mf");
         if (app_config->get("associate_stl") == "true")
@@ -2884,7 +2895,7 @@ bool GUI_App::on_init_inner()
 
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
-#endif // __WXMSW__
+#endif // __WXMSW__ && !SNAPMAKER_IS_VARIANT_BUILD
 
         preset_updater = new PresetUpdater();
         // filament_hot_bed_nozzles.json is copied here; FilamentHotBedNozzleRules reloads in load_current_presets() (startup, recreate_GUI, preset UI sync).
@@ -5473,6 +5484,12 @@ struct VersionCheckCbScope {
 
 void GUI_App::check_new_version_sf(bool show_tips, bool by_user)
 {
+#if SNAPMAKER_DISABLE_APP_UPDATE_CHECK
+    (void)show_tips;
+    (void)by_user;
+    BOOST_LOG_TRIVIAL(info) << "Variant build: check_new_version_sf is disabled";
+    return;
+#else
     std::string update_url = app_config->get_version_upgrade_url();
 
     AppConfig* app_config = wxGetApp().app_config;
@@ -5614,6 +5631,7 @@ void GUI_App::check_new_version_sf(bool show_tips, bool by_user)
           }
         })
         .perform();
+#endif
 }
 
 // Queues the static version.json fallback for execution on the main thread.
@@ -5628,6 +5646,12 @@ void GUI_App::defer_check_new_version_sf(bool show_tips, bool by_user)
 
 void GUI_App::request_version_from_config(bool show_tips, bool by_user)
 {
+#if SNAPMAKER_DISABLE_APP_UPDATE_CHECK
+    (void)show_tips;
+    (void)by_user;
+    BOOST_LOG_TRIVIAL(info) << "Variant build: request_version_from_config is disabled";
+    return;
+#else
     std::string url = app_config->get_config_api_url();
 
     json req;
@@ -5824,6 +5848,7 @@ void GUI_App::request_version_from_config(bool show_tips, bool by_user)
             GUI::wxGetApp().QueueEvent(evt);
         })
         .perform();
+#endif
 }
 void GUI_App::process_network_msg(std::string dev_id, std::string msg)
 {
@@ -6294,6 +6319,20 @@ bool GUI_App::start_gateway_service(bool restart)
 #else
         process_config.executable = boost::filesystem::path{Slic3r::resources_dir()} /
                                     Gateway::ConnectionProcessManager::cli_executable_name();
+#if defined(_WIN32) && defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+        // Dev-tree runs read source resources/, where the Connect CLI keeps its unstaged name.
+        if (!boost::filesystem::exists(process_config.executable)) {
+            const boost::filesystem::path fallback_cli_path =
+                boost::filesystem::path{Slic3r::resources_dir()} /
+#if defined(_M_X64) || defined(__x86_64__)
+                "snapmaker_control_windows_x64.exe";
+#elif defined(_M_ARM64) || defined(__aarch64__)
+                "snapmaker_control_windows_arm64.exe";
+#endif
+            if (boost::filesystem::exists(fallback_cli_path))
+                process_config.executable = fallback_cli_path;
+        }
+#endif
 #endif
         dependencies.process_manager = std::make_shared<Gateway::ConnectionProcessManager>(process_config);
         dependencies.http      = std::make_shared<Gateway::LibcurlHttpTransport>();
@@ -6747,7 +6786,7 @@ int GUI_App::GetSingleChoiceIndex(const wxString& message,
 // select language from the list of installed languages
 bool GUI_App::select_language()
 {
-	wxArrayString translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_APP_KEY);
+	wxArrayString translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_I18N_DOMAIN);
     std::vector<const wxLanguageInfo*> language_infos;
     language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
     for (size_t i = 0; i < translations.GetCount(); ++ i) {
@@ -6848,7 +6887,7 @@ bool GUI_App::load_language(wxString language, bool initial)
                     // There seems to be a support for that on Windows and OSX, while on Linuxes the code just returns wxLocale::GetSystemLanguage().
                     // The last parameter gets added to the list of detected dictionaries. This is a workaround
                     // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
-                    wxString best_language = wxTranslations::Get()->GetBestTranslation(SLIC3R_APP_KEY, wxLANGUAGE_ENGLISH);
+                    wxString best_language = wxTranslations::Get()->GetBestTranslation(SLIC3R_I18N_DOMAIN, wxLANGUAGE_ENGLISH);
                     if (!best_language.IsEmpty()) {
                         m_language_info_best = wxLocale::FindLanguageInfo(best_language);
                         BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
@@ -6993,7 +7032,7 @@ bool GUI_App::load_language(wxString language, bool initial)
     // Override language at the active wxTranslations class (which is stored in the active m_wxLocale)
     // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
     wxTranslations::Get()->SetLanguage(language_dict);
-    m_wxLocale->AddCatalog(SLIC3R_APP_KEY);
+    m_wxLocale->AddCatalog(SLIC3R_I18N_DOMAIN);
     m_imgui->set_language(into_u8(language_info->CanonicalName));
 
     //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
@@ -7164,7 +7203,7 @@ void GUI_App::open_preferences(size_t open_on_tab, const std::string& highlight_
 #endif
                 this->plater_->refresh_print();
         }
-#ifdef _WIN32
+#if defined(_WIN32) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         if (is_editor()) {
             if (app_config->get("associate_3mf") == "true")
                 associate_files(L"3mf");
@@ -7181,7 +7220,7 @@ void GUI_App::open_preferences(size_t open_on_tab, const std::string& highlight_
             if (app_config->get("associate_gcode") == "true")
                 associate_files(L"gcode");
         }
-#endif
+#endif // _WIN32 && !SNAPMAKER_IS_VARIANT_BUILD
     }
 
     if (!pending_language.empty()) {

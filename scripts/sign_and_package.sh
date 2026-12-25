@@ -28,7 +28,21 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="$PROJECT_DIR/build/$ARCH"
 APP_NAME="Snapmaker_Orca"
 APP_NAME_EX="Snapmaker Orca"
-DMG_NAME="Snapmaker_Orca_${ARCH}.dmg"
+WATCHER_NAME="Snapmaker Orca Monitor"
+if [ -f "$BUILD_DIR/app_identity.env" ]; then
+    # shellcheck disable=SC1091
+    source "$BUILD_DIR/app_identity.env"
+    APP_NAME_EX="${SLIC3R_APP_NAME:-$APP_NAME_EX}"
+    WATCHER_NAME="${SNAPMAKER_WATCHER_NAME:-$WATCHER_NAME}"
+    DMG_KEY="${SLIC3R_APP_KEY:-$APP_NAME}"
+elif [ -n "${SNAPMAKER_APP_VARIANT:-}" ]; then
+    APP_NAME_EX="Snapmaker Orca ${SNAPMAKER_APP_VARIANT//_/ }"
+    WATCHER_NAME="${APP_NAME_EX} Monitor"
+    DMG_KEY="Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}"
+else
+    DMG_KEY="$APP_NAME"
+fi
+DMG_NAME="${DMG_KEY}_${ARCH}.dmg"
 
 ENTITLEMENTS="$PROJECT_DIR/scripts/disable_validation.entitlements"
 
@@ -108,6 +122,8 @@ else
     # Also check the display name with a space
     if [ -z "$SOURCE_APP" ]; then
         for possible_path in \
+            "$BUILD_DIR/src/Release/${APP_NAME_EX}.app" \
+            "$BUILD_DIR/Snapmaker_Orca/${APP_NAME_EX}.app" \
             "$BUILD_DIR/src/Release/Snapmaker Orca.app" \
             "$BUILD_DIR/Snapmaker_Orca/Snapmaker Orca.app"
         do
@@ -342,9 +358,9 @@ if [ -f "$APP_MACOS_DIR/crashpad_handler" ]; then
     echo "  - Signing: crashpad_handler"
     codesign_item "$APP_MACOS_DIR/crashpad_handler"
 fi
-if [ -f "$APP_MACOS_DIR/Snapmaker Orca Monitor" ]; then
-    echo "  - Signing: Snapmaker Orca Monitor"
-    codesign_item "$APP_MACOS_DIR/Snapmaker Orca Monitor"
+if [ -f "$APP_MACOS_DIR/$WATCHER_NAME" ]; then
+    echo "  - Signing: $WATCHER_NAME"
+    codesign_item "$APP_MACOS_DIR/$WATCHER_NAME"
 fi
 # The CLI helper app in Contents/Helpers is signed by the CLI team. Do not re-sign it:
 # the non-recursive app signature below seals it without overwriting its signature or entitlements.
@@ -398,7 +414,7 @@ xattr -cr "$DMG_CONTENT_DIR/$APP_NAME_EX.app" 2>/dev/null || {
 }
 ln -sfn /Applications "$DMG_CONTENT_DIR/Applications"
 
-DMG_VOLNAME="Snapmaker_Orca"
+DMG_VOLNAME="${DMG_KEY}"
 FINAL_DMG_PATH="$BUILD_DIR/$DMG_NAME"
 rm -f "$FINAL_DMG_PATH"
 

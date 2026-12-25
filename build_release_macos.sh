@@ -154,6 +154,23 @@ function pack_deps() {
     )
 }
 
+function load_app_identity() {
+    local build_dir="$1"
+    SLIC3R_APP_KEY="Snapmaker_Orca"
+    SLIC3R_APP_NAME="Snapmaker Orca"
+    SNAPMAKER_WATCHER_NAME="Snapmaker Orca Monitor"
+    if [ -f "${build_dir}/app_identity.env" ]; then
+        # shellcheck disable=SC1091
+        source "${build_dir}/app_identity.env"
+    elif [ -n "${SNAPMAKER_APP_VARIANT:-}" ]; then
+        local display="${SNAPMAKER_APP_VARIANT//_/ }"
+        SLIC3R_APP_KEY="Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}"
+        SLIC3R_APP_NAME="Snapmaker Orca ${display}"
+        SNAPMAKER_WATCHER_NAME="${SLIC3R_APP_NAME} Monitor"
+    fi
+    APP_BUNDLE_NAME="${SLIC3R_APP_NAME}.app"
+}
+
 function build_slicer() {
     echo "Staging snapmaker_connect..."
     python3 "${PROJECT_DIR}/scripts/packaging/stage_connect_bundle.py" \
@@ -181,6 +198,7 @@ function build_slicer() {
                     -DBBL_RELEASE_TO_PUBLIC=1 \
                     -DORCA_TOOLS=ON \
                     ${ORCA_UPDATER_SIG_KEY:+-DORCA_UPDATER_SIG_KEY="$ORCA_UPDATER_SIG_KEY"} \
+                    -DSNAPMAKER_APP_VARIANT="${SNAPMAKER_APP_VARIANT:-}" \
                     -DCMAKE_PREFIX_PATH="$DEPS/usr/local" \
                     -DCMAKE_INSTALL_PREFIX="$PWD/Snapmaker_Orca" \
                     -DCMAKE_BUILD_TYPE="$BUILD_CONFIG" \
@@ -205,13 +223,17 @@ function build_slicer() {
 
     echo "Fix macOS app package..."
     (
+        load_app_identity "$PROJECT_BUILD_DIR"
         cd "$PROJECT_BUILD_DIR"
         mkdir -p Snapmaker_Orca
         cd Snapmaker_Orca
         # remove previously built app
-        rm -rf "./Snapmaker Orca.app"
-        # determine source app path (handle both space and underscore names)
-        APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker Orca.app"
+        rm -rf "./${APP_BUNDLE_NAME}"
+        # determine source app path (handle both display name and underscore name)
+        APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/${APP_BUNDLE_NAME}"
+        if [ ! -d "$APP_SOURCE_PATH" ]; then
+            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker Orca.app"
+        fi
         if [ ! -d "$APP_SOURCE_PATH" ]; then
             APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker_Orca.app"
         fi
@@ -219,27 +241,27 @@ function build_slicer() {
             echo "Error: cannot find built app bundle at $APP_SOURCE_PATH"
             exit 1
         fi
-        # fully copy newly built app (rename to canonical name with space)
-        cp -pR "$APP_SOURCE_PATH" "./Snapmaker Orca.app"
+        # fully copy newly built app (rename to canonical bundle name)
+        cp -pR "$APP_SOURCE_PATH" "./${APP_BUNDLE_NAME}"
         # fix resources
-        resources_path=$(readlink "./Snapmaker Orca.app/Contents/Resources")
-        rm "./Snapmaker Orca.app/Contents/Resources"
-        cp -R "$resources_path" "./Snapmaker Orca.app/Contents/Resources"
+        resources_path=$(readlink "./${APP_BUNDLE_NAME}/Contents/Resources")
+        rm "./${APP_BUNDLE_NAME}/Contents/Resources"
+        cp -R "$resources_path" "./${APP_BUNDLE_NAME}/Contents/Resources"
         # The CLI helper app is staged with resources but belongs in Contents/Helpers.
-        if [ -d "./Snapmaker Orca.app/Contents/Resources/SnapmakerControl.app" ]; then
-            mkdir -p "./Snapmaker Orca.app/Contents/Helpers"
-            rm -rf "./Snapmaker Orca.app/Contents/Helpers/SnapmakerControl.app"
-            mv "./Snapmaker Orca.app/Contents/Resources/SnapmakerControl.app" \
-                "./Snapmaker Orca.app/Contents/Helpers/SnapmakerControl.app"
+        if [ -d "./${APP_BUNDLE_NAME}/Contents/Resources/SnapmakerControl.app" ]; then
+            mkdir -p "./${APP_BUNDLE_NAME}/Contents/Helpers"
+            rm -rf "./${APP_BUNDLE_NAME}/Contents/Helpers/SnapmakerControl.app"
+            mv "./${APP_BUNDLE_NAME}/Contents/Resources/SnapmakerControl.app" \
+                "./${APP_BUNDLE_NAME}/Contents/Helpers/SnapmakerControl.app"
         fi
         # delete .DS_Store file
-        find "./Snapmaker Orca.app/" -name '.DS_Store' -delete
+        find "./${APP_BUNDLE_NAME}/" -name '.DS_Store' -delete
 
         # Copy Sentry crashpad_handler and libsentry.dylib for crash reporting
         CRASHPAD_HANDLER="${DEPS}/usr/local/bin/crashpad_handler"
         LIBSENTRY="${DEPS}/usr/local/lib/libsentry.dylib"
-        APP_MACOS_DIR='./Snapmaker Orca.app/Contents/MacOS'
-        APP_FRAMEWORKS_DIR='./Snapmaker Orca.app/Contents/Frameworks'
+        APP_MACOS_DIR="./${APP_BUNDLE_NAME}/Contents/MacOS"
+        APP_FRAMEWORKS_DIR="./${APP_BUNDLE_NAME}/Contents/Frameworks"
         EXECUTABLE="${APP_MACOS_DIR}/Snapmaker_Orca"
         
         if [ -f "${CRASHPAD_HANDLER}" ]; then
@@ -331,42 +353,43 @@ function build_universal() {
     echo "Building universal binary..."
 
     PROJECT_BUILD_DIR="$PROJECT_DIR/build/$ARCH"
+    load_app_identity "$PROJECT_DIR/build/arm64"
     
     # Create universal binary
-    echo "Creating universal binary..."
+    echo "Creating universal binary (${APP_BUNDLE_NAME})..."
     # PROJECT_BUILD_DIR="$PROJECT_DIR/build_Universal"
     mkdir -p "$PROJECT_BUILD_DIR/Snapmaker_Orca"
-    UNIVERSAL_APP="$PROJECT_BUILD_DIR/Snapmaker_Orca/Snapmaker Orca.app"
+    UNIVERSAL_APP="$PROJECT_BUILD_DIR/Snapmaker_Orca/${APP_BUNDLE_NAME}"
     rm -rf "$UNIVERSAL_APP"
-    cp -R "$PROJECT_DIR/build/arm64/Snapmaker_Orca/Snapmaker Orca.app" "$UNIVERSAL_APP"
+    cp -R "$PROJECT_DIR/build/arm64/Snapmaker_Orca/${APP_BUNDLE_NAME}" "$UNIVERSAL_APP"
     
     # Get the binary path inside the .app bundle
     BINARY_PATH="Contents/MacOS/Snapmaker_Orca"
     
     # Create universal binary using lipo
     lipo -create \
-        "$PROJECT_DIR/build/x86_64/Snapmaker_Orca/Snapmaker Orca.app/$BINARY_PATH" \
-        "$PROJECT_DIR/build/arm64/Snapmaker_Orca/Snapmaker Orca.app/$BINARY_PATH" \
+        "$PROJECT_DIR/build/x86_64/Snapmaker_Orca/${APP_BUNDLE_NAME}/$BINARY_PATH" \
+        "$PROJECT_DIR/build/arm64/Snapmaker_Orca/${APP_BUNDLE_NAME}/$BINARY_PATH" \
         -output "$UNIVERSAL_APP/$BINARY_PATH"
         
     echo "Universal binary created at $UNIVERSAL_APP"
 
-    # The bundle copy above is the arm64 app, so Snapmaker Orca Monitor is arm64-only until this merge.
-    WATCHER_ARM64="${PROJECT_DIR}/build/arm64/Snapmaker_Orca/Snapmaker Orca.app/Contents/MacOS/Snapmaker Orca Monitor"
-    WATCHER_X86="${PROJECT_DIR}/build/x86_64/Snapmaker_Orca/Snapmaker Orca.app/Contents/MacOS/Snapmaker Orca Monitor"
-    WATCHER_UNIVERSAL="${UNIVERSAL_APP}/Contents/MacOS/Snapmaker Orca Monitor"
+    # The bundle copy above is the arm64 app, so the uninstall watcher is arm64-only until this merge.
+    WATCHER_ARM64="${PROJECT_DIR}/build/arm64/Snapmaker_Orca/${APP_BUNDLE_NAME}/Contents/MacOS/${SNAPMAKER_WATCHER_NAME}"
+    WATCHER_X86="${PROJECT_DIR}/build/x86_64/Snapmaker_Orca/${APP_BUNDLE_NAME}/Contents/MacOS/${SNAPMAKER_WATCHER_NAME}"
+    WATCHER_UNIVERSAL="${UNIVERSAL_APP}/Contents/MacOS/${SNAPMAKER_WATCHER_NAME}"
     if [ ! -f "${WATCHER_ARM64}" ] || [ ! -f "${WATCHER_X86}" ]; then
-        echo "Error: Snapmaker Orca Monitor is missing for arm64 or x86_64. Refusing a universal app with a single-architecture helper." >&2
+        echo "Error: ${SNAPMAKER_WATCHER_NAME} is missing for arm64 or x86_64. Refusing a universal app with a single-architecture helper." >&2
         exit 1
     fi
-    echo "Creating universal Snapmaker Orca Monitor..."
+    echo "Creating universal ${SNAPMAKER_WATCHER_NAME}..."
     lipo -create "${WATCHER_X86}" "${WATCHER_ARM64}" -output "${WATCHER_UNIVERSAL}"
     lipo -info "${WATCHER_UNIVERSAL}"
     codesign --force --sign - "${WATCHER_UNIVERSAL}" 2>/dev/null || true
 
     local kernel_path="Contents/Frameworks/lib3mf_engine.dylib"
-    local kernel_arm64="$PROJECT_DIR/build/arm64/Snapmaker_Orca/Snapmaker Orca.app/$kernel_path"
-    local kernel_x86_64="$PROJECT_DIR/build/x86_64/Snapmaker_Orca/Snapmaker Orca.app/$kernel_path"
+    local kernel_arm64="$PROJECT_DIR/build/arm64/Snapmaker_Orca/${APP_BUNDLE_NAME}/$kernel_path"
+    local kernel_x86_64="$PROJECT_DIR/build/x86_64/Snapmaker_Orca/${APP_BUNDLE_NAME}/$kernel_path"
     local kernel_output="$UNIVERSAL_APP/$kernel_path"
     local kernel
     for kernel in "$kernel_arm64" "$kernel_x86_64"; do
@@ -382,8 +405,8 @@ function build_universal() {
     codesign --force --sign - "$kernel_output"
 
     # Create universal crashpad_handler if both architectures have it
-    CRASHPAD_ARM64="${PROJECT_DIR}/build/arm64/Snapmaker_Orca/Snapmaker Orca.app/Contents/MacOS/crashpad_handler"
-    CRASHPAD_X86="${PROJECT_DIR}/build/x86_64/Snapmaker_Orca/Snapmaker Orca.app/Contents/MacOS/crashpad_handler"
+    CRASHPAD_ARM64="${PROJECT_DIR}/build/arm64/Snapmaker_Orca/${APP_BUNDLE_NAME}/Contents/MacOS/crashpad_handler"
+    CRASHPAD_X86="${PROJECT_DIR}/build/x86_64/Snapmaker_Orca/${APP_BUNDLE_NAME}/Contents/MacOS/crashpad_handler"
     CRASHPAD_UNIVERSAL="${UNIVERSAL_APP}/Contents/MacOS/crashpad_handler"
     if [ -f "${CRASHPAD_ARM64}" ] && [ -f "${CRASHPAD_X86}" ]; then
         echo "Creating universal crashpad_handler..."
@@ -395,8 +418,8 @@ function build_universal() {
     fi
     
     # Create universal libsentry.dylib if both architectures have it
-    LIBSENTRY_ARM64="${PROJECT_DIR}/build/arm64/Snapmaker_Orca/Snapmaker Orca.app/Contents/Frameworks/libsentry.dylib"
-    LIBSENTRY_X86="${PROJECT_DIR}/build/x86_64/Snapmaker_Orca/Snapmaker Orca.app/Contents/Frameworks/libsentry.dylib"
+    LIBSENTRY_ARM64="${PROJECT_DIR}/build/arm64/Snapmaker_Orca/${APP_BUNDLE_NAME}/Contents/Frameworks/libsentry.dylib"
+    LIBSENTRY_X86="${PROJECT_DIR}/build/x86_64/Snapmaker_Orca/${APP_BUNDLE_NAME}/Contents/Frameworks/libsentry.dylib"
     LIBSENTRY_UNIVERSAL="${UNIVERSAL_APP}/Contents/Frameworks/libsentry.dylib"
     if [ -f "${LIBSENTRY_ARM64}" ] && [ -f "${LIBSENTRY_X86}" ]; then
         echo "Creating universal libsentry.dylib..."
@@ -447,10 +470,10 @@ function build_universal() {
         dsymutil "$UNIVERSAL_APP/$BINARY_PATH" -o "${DSYM_DIR}/Snapmaker_Orca.dSYM" 2>/dev/null || echo "Warning: Failed to generate dSYM for universal Snapmaker_Orca"
     fi
     
-    # Generate dSYM for universal Snapmaker Orca Monitor if it exists
-    if [ -f "$UNIVERSAL_APP/Contents/MacOS/Snapmaker Orca Monitor" ]; then
-        echo "Generating dSYM for universal Snapmaker Orca Monitor..."
-        dsymutil "$UNIVERSAL_APP/Contents/MacOS/Snapmaker Orca Monitor" -o "${DSYM_DIR}/Snapmaker Orca Monitor.dSYM" 2>/dev/null || true
+    # Generate dSYM for universal uninstall watcher if it exists
+    if [ -f "$UNIVERSAL_APP/Contents/MacOS/${SNAPMAKER_WATCHER_NAME}" ]; then
+        echo "Generating dSYM for universal ${SNAPMAKER_WATCHER_NAME}..."
+        dsymutil "$UNIVERSAL_APP/Contents/MacOS/${SNAPMAKER_WATCHER_NAME}" -o "${DSYM_DIR}/${SNAPMAKER_WATCHER_NAME}.dSYM" 2>/dev/null || true
     fi
 
     # Generate dSYM for universal crashpad_handler if it exists

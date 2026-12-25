@@ -69,21 +69,21 @@ Function SnapmakerCleanupUpgradeData
     DetailPrint "Cleaning up upgrade data..."
   SnapmakerCleanup_do:
 
-  StrCpy $0 "$APPDATA\Snapmaker_Orca\system"
+  StrCpy $0 "$APPDATA\@SLIC3R_APP_KEY@\system"
   IfFileExists "$0\*.*" 0 SnapmakerCleanup_ota
     Push "$0"
     Call SnapmakerDeleteDirRecursive
     RMDir "$0"
   SnapmakerCleanup_ota:
 
-  StrCpy $0 "$APPDATA\Snapmaker_Orca\ota"
+  StrCpy $0 "$APPDATA\@SLIC3R_APP_KEY@\ota"
   IfFileExists "$0\*.*" 0 SnapmakerCleanup_flutter
     Push "$0"
     Call SnapmakerDeleteDirRecursive
     RMDir "$0"
   SnapmakerCleanup_flutter:
 
-  StrCpy $0 "$APPDATA\Snapmaker_Orca\web\flutter_web"
+  StrCpy $0 "$APPDATA\@SLIC3R_APP_KEY@\web\flutter_web"
   IfFileExists "$0\*.*" 0 SnapmakerCleanup_done
     Push "$0"
     Call SnapmakerDeleteDirRecursive

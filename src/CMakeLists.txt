@@ -468,26 +468,30 @@ else ()
 endif ()
 
 if (APPLE)
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/macos/UninstallWatcher-Info.plist.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/UninstallWatcher-Info.plist"
+        @ONLY)
     add_executable(UninstallWatcher macos/UninstallWatcher.cpp)
-    target_include_directories(UninstallWatcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(UninstallWatcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/src)
     target_compile_features(UninstallWatcher PRIVATE cxx_std_17)
     set_target_properties(UninstallWatcher PROPERTIES
-        OUTPUT_NAME "Snapmaker Orca Monitor"
+        OUTPUT_NAME "${SNAPMAKER_WATCHER_NAME}"
         MACOSX_BUNDLE FALSE
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/uninstall-watcher"
         BUILD_RPATH ""
         INSTALL_RPATH "")
     target_link_options(UninstallWatcher PRIVATE
-        "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/macos/UninstallWatcher-Info.plist")
+        "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_BINARY_DIR}/UninstallWatcher-Info.plist")
     add_custom_command(TARGET UninstallWatcher POST_BUILD
         COMMAND /usr/bin/codesign --force --sign - "$<TARGET_FILE:UninstallWatcher>"
-        COMMENT "Signing Snapmaker Orca Monitor"
+        COMMENT "Signing ${SNAPMAKER_WATCHER_NAME}"
         VERBATIM)
 
     if (XCODE AND CMAKE_MACOSX_BUNDLE)
         # Let Xcode copy the watcher so it also re-signs the bundle when the watcher changes.
         set(watcher_stage_dir "${CMAKE_CURRENT_BINARY_DIR}/watcher-stage")
-        set(watcher_stage_file "${watcher_stage_dir}/Snapmaker Orca Monitor")
+        set(watcher_stage_file "${watcher_stage_dir}/${SNAPMAKER_WATCHER_NAME}")
         add_custom_command(OUTPUT "${watcher_stage_file}"
             COMMAND ${CMAKE_COMMAND} -E make_directory "${watcher_stage_dir}"
             COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:UninstallWatcher>" "${watcher_stage_file}"
@@ -500,9 +504,9 @@ if (APPLE)
         add_custom_target(StageUninstallWatcher
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Snapmaker_Orca>"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:UninstallWatcher>" "$<TARGET_FILE_DIR:Snapmaker_Orca>/Snapmaker Orca Monitor"
+                "$<TARGET_FILE:UninstallWatcher>" "$<TARGET_FILE_DIR:Snapmaker_Orca>/${SNAPMAKER_WATCHER_NAME}"
             DEPENDS UninstallWatcher
-            COMMENT "Copying Snapmaker Orca Monitor next to Snapmaker Orca"
+            COMMENT "Copying ${SNAPMAKER_WATCHER_NAME} next to Snapmaker Orca"
             VERBATIM)
         add_dependencies(Snapmaker_Orca StageUninstallWatcher)
     endif()
@@ -515,8 +519,7 @@ endif (MINGW)
 
 if (NOT WIN32 AND NOT APPLE)
     # Binary name on unix like systems (Linux, Unix)
-    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "snapmaker-orca")
-    set(SLIC3R_APP_CMD "snapmaker-orca")
+    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "${SLIC3R_APP_CMD}")
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/dev-utils/platform/unix/build_linux_image.sh.in ${CMAKE_CURRENT_BINARY_DIR}/build_linux_image.sh USE_SOURCE_PERMISSIONS @ONLY)
 endif ()
 
@@ -602,7 +605,7 @@ if (WIN32)
     target_compile_definitions(Snapmaker_Orca_app_gui PRIVATE -DSLIC3R_WRAPPER_NOCONSOLE)
     target_link_libraries(Snapmaker_Orca_app_gui PRIVATE app_common)
     add_dependencies(Snapmaker_Orca_app_gui Snapmaker_Orca)
-    set_target_properties(Snapmaker_Orca_app_gui PROPERTIES OUTPUT_NAME "snapmaker-orca")
+    set_target_properties(Snapmaker_Orca_app_gui PROPERTIES OUTPUT_NAME "${SLIC3R_APP_CMD}")
 
     if (SLIC3R_SENTRY)
         target_link_libraries(Snapmaker_Orca_app_gui PRIVATE boost_headeronly sentry::sentry nlohmann_json)
@@ -715,7 +718,7 @@ else ()
         set(MACOSX_BUNDLE_ICON_FILE Icon.icns)
         set_target_properties(Snapmaker_Orca PROPERTIES
             MACOSX_BUNDLE TRUE
-            MACOSX_BUNDLE_BUNDLE_NAME "Snapmaker Orca"
+            MACOSX_BUNDLE_BUNDLE_NAME "${SLIC3R_APP_NAME}"
             MACOSX_BUNDLE_SHORT_VERSION_STRING ${Snapmaker_VERSION}
             MACOSX_BUNDLE_COPYRIGHT "Copyright © 2024-2026 Snapmaker. All rights reserved."
             MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/modules/MacOSXBundleInfo.plist.in")
