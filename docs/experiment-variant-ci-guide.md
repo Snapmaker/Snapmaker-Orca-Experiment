@@ -48,7 +48,29 @@
 
 ---
 
-## 三、通过 GitHub Actions 出包（CI）
+## 三、构建前开发者自查清单（面向其他实验分支）
+
+在基于 `Snapmaker/Snapmaker-Orca-Experiment` 的任意新分支触发本地打包或 CI 出包前，请逐项确认：
+
+### 1. 基线与命名
+- [ ] 已合入通用变体隔离基线（包含 `src/common_func/AppIdentity.hpp.in`、`src/libslic3r/LegacyConfigMigration.{hpp,cpp}`、以及 `.github/workflows/build_all.yml` 的 `app-variant` 透传）。
+- [ ] 未手动修改 `version.inc`、`src/common_func/common_func.hpp`、`src/libslic3r/libslic3r.h` 或 `CMakeLists.txt` 硬编码分支专属名称。
+- [ ] 已选定唯一且满足 `^[A-Za-z0-9_-]+$` 的 `app-variant`（不含 `&`、空格或路径分隔符，且不与其他并发实验分支重名）。
+
+### 2. 新增功能并存与防劫持自查
+- [ ] 本地数据、缓存、配置与日志路径均基于 `data_dir()` / `SLIC3R_APP_KEY`，禁止硬编码 `Snapmaker_Orca`。
+- [ ] 新增子进程、后台服务、本地监听端口、锁文件或命名管道不得与正式版冲突；涉及差异化默认值时，必须用 `#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD` 宏隔离以保证正式版零影响。
+- [ ] 新增文件关联、URL 协议（如 `snapmaker-orca://`）、桌面快捷方式、AppStream 元数据（`.desktop` / `.metainfo.xml`）或卸载清理逻辑，在变体构建下不得抢占正式版关联、不得误删正式版目录或终止正式版进程。
+- [ ] 若新增不应从正式版继承的配置项（实例 ID、监听端口、文件/协议关联开关等），确认已在 `src/libslic3r/LegacyConfigMigration.cpp` 中剥离。
+
+### 3. 提交与 CI 出包前
+- [ ] 确认工作区干净，未误提交构建期自动更新的文件（如 `resources/web/flutter_web/`）或本地临时配置。
+- [ ] 目标分支已推送到 `Snapmaker/Snapmaker-Orca-Experiment`；若 `build_all.yml`（ID `457420480`）当前处于禁用状态，按下方「enable → 带 `-f app-variant=<变体>` 触发 → 立即 disable」流程执行。
+- [ ] 首次出包后，确认三端产物命名（`<KEY>_Windows_*`、`<KEY>_Mac_universal_*`、`<KEY>_Linux_*`）正确，并与正式版验证可双开运行、独立卸载互不影响。
+
+---
+
+## 四、通过 GitHub Actions 出包（CI）
 
 ### 方式 1：GitHub 网页触发
 打开 `Actions` → `Build all` → `Run workflow`：
@@ -89,7 +111,7 @@ gh workflow run build_all.yml \
 
 ---
 
-## 四、本地构建独立变体包
+## 五、本地构建独立变体包
 
 所有平台构建脚本均直接读取环境变量 `SNAPMAKER_APP_VARIANT`，不需要改任何代码：
 
