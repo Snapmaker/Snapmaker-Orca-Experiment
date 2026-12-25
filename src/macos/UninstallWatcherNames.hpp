@@ -10,10 +10,10 @@
 
 namespace SnapmakerUninstall {
 
-inline constexpr char kLabel[]          = "com.snapmaker.orca-monitor";
-inline constexpr char kBundleId[]       = "com.snapmaker.snapmaker-orca";
-inline constexpr char kAppBundleName[]  = "Snapmaker Orca.app";
-inline constexpr char kDataDirName[]    = "Snapmaker_Orca";
+inline constexpr char kLabel[]          = "com.snapmaker.orca-insiders-monitor";
+inline constexpr char kBundleId[]       = "com.snapmaker.snapmaker-orca-insiders";
+inline constexpr char kAppBundleName[]  = "Snapmaker Orca Insiders.app";
+inline constexpr char kDataDirName[]    = "Snapmaker_Orca_Insiders";
 inline constexpr char kHelperFileName[] = "Snapmaker Orca Monitor";
 inline constexpr char kWatchFileName[]  = "watch.json";
 inline constexpr char kLogFileName[]    = "watcher.log";

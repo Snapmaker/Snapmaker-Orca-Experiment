@@ -376,7 +376,7 @@ bool is_associate_files(std::wstring extend)
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
-    std::wstring prog_id             = L" Orca.Slicer.1";
+    std::wstring prog_id             = L"Snapmaker.Orca.Insiders.1";
     std::wstring reg_base            = L"Software\\Classes";
     std::wstring reg_extension       = reg_base + L"\\." + extend;
 
@@ -483,7 +483,7 @@ public:
         if (logoBmp != nullptr)
             memDc.DrawBitmap(*logoBmp, logoX, logoY, true);
 
-        // Brand name: "Snapmaker Orca"
+        // Brand name: SLIC3R_APP_NAME
         memDc.SetFont(m_constant_text.titleFont);
         memDc.SetTextForeground(wxColour(23, 23, 23));
         wxSize brandExt = memDc.GetTextExtent(m_constant_text.title);
@@ -493,22 +493,14 @@ public:
         memDc.SetTextForeground(wxColour(143, 143, 143));
         wxSize versionExt = memDc.GetTextExtent(m_constant_text.version);
 
-        // Center brand + gap + tag as a group.
-        int gap    = scaleX(10);
-        int totalW = brandExt.GetWidth() + gap + versionExt.GetWidth();
-        int startX = (width - totalW) / 2;
-        int brandY = scaleY(241);
-        int tagY   = scaleY(251);
-
+        // Give the longer Insiders name and localized version tag separate rows.
         memDc.SetFont(m_constant_text.titleFont);
         memDc.SetTextForeground(wxColour(23, 23, 23));
-        memDc.DrawText(m_constant_text.title, startX, brandY);
+        memDc.DrawText(m_constant_text.title, (width - brandExt.GetWidth()) / 2, scaleY(241));
 
         memDc.SetFont(m_constant_text.versionFont);
         memDc.SetTextForeground(wxColour(143, 143, 143));
-        memDc.DrawText(m_constant_text.version,
-                       startX + brandExt.GetWidth() + gap,
-                       tagY);
+        memDc.DrawText(m_constant_text.version, (width - versionExt.GetWidth()) / 2, scaleY(288));
 
         // Dynamic text y position (for SetText)
         m_action_line_y_position = scaleY(384);
@@ -593,7 +585,7 @@ private:
 
         void init()
         {
-            title    = "Snapmaker Orca";
+            title    = SLIC3R_APP_NAME;
             version  = wxString::Format("V%s %s", Snapmaker_VERSION, _L("Release"));
 
             titleFont   = Label::sysFont(20, false);
@@ -2210,16 +2202,9 @@ void GUI_App::init_webview_runtime()
 
 void GUI_App::init_app_config()
 {
-	// Profiles for the alpha are stored into the PrusaSlicer-alpha directory to not mix with the current release.
-    SetAppName(SLIC3R_APP_KEY);
-//	SetAppName(SLIC3R_APP_KEY "-alpha");
-//  SetAppName(SLIC3R_APP_KEY "-beta");
-//	SetAppDisplayName(SLIC3R_APP_NAME);
-
-	// Set the Slic3r data directory at the Slic3r XS module.
-	// Unix: ~/ .Slic3r
-	// Windows : "C:\Users\username\AppData\Roaming\Slic3r" or "C:\Documents and Settings\username\Application Data\Slic3r"
-	// Mac : "~/Library/Application Support/Slic3r"
+    // Keep the catalog and config filenames stable inside a channel-specific data directory.
+    SetAppName(SLIC3R_APP_DATA_DIR);
+    SetAppDisplayName(SLIC3R_APP_NAME);
 
     if (data_dir().empty()) {
         // Orca: check if data_dir folder exists in application folder use it if it exists
@@ -2330,7 +2315,7 @@ std::map<std::string, std::string> GUI_App::get_extra_header()
 {
     std::map<std::string, std::string> extra_headers;
     extra_headers.insert(std::make_pair("X-BBL-Client-Type", "slicer"));
-    extra_headers.insert(std::make_pair("X-BBL-Client-Name", SLIC3R_APP_NAME));
+    extra_headers.insert(std::make_pair("X-BBL-Client-Name", "Snapmaker Orca"));
     extra_headers.insert(std::make_pair("X-BBL-Client-Version", VersionInfo::convert_full_version(SLIC3R_VERSION)));
 #if defined(__WINDOWS__)
 #ifdef _M_X64
@@ -2747,7 +2732,7 @@ bool GUI_App::on_init_inner()
             RichMessageDialog
                 dlg(nullptr,
                     wxString::Format(_L("%s\nDo you want to continue?"), msg),
-                    "Snapmaker Orca", wxICON_QUESTION | wxYES_NO);
+                    SLIC3R_APP_NAME, wxICON_QUESTION | wxYES_NO);
             dlg.ShowCheckBox(_L("Remember my choice"));
             if (dlg.ShowModal() != wxID_YES) return false;
 
@@ -2879,8 +2864,8 @@ bool GUI_App::on_init_inner()
             associate_files(L"step");
             associate_files(L"stp");
         }
-        associate_url(L"Snapmaker_Orca");
-        associate_url(L"snapmaker-orca");
+        associate_url(L"Snapmaker_Orca_Insiders");
+        associate_url(L"snapmaker-orca-insiders");
 
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
@@ -5877,7 +5862,7 @@ std::string GUI_App::format_display_version()
 {
     if (!version_display.empty()) return version_display;
 
-    version_display = std::string("Snapmaker Orca ") + Snapmaker_VERSION;
+    version_display = std::string(SLIC3R_APP_NAME " ") + Snapmaker_VERSION;
     return version_display;
 }
 
@@ -7174,8 +7159,8 @@ void GUI_App::open_preferences(size_t open_on_tab, const std::string& highlight_
                 associate_files(L"step");
                 associate_files(L"stp");
             }
-            associate_url(L"Snapmaker_Orca");
-            associate_url(L"snapmaker-orca");
+            associate_url(L"Snapmaker_Orca_Insiders");
+            associate_url(L"snapmaker-orca-insiders");
         }
         else {
             if (app_config->get("associate_gcode") == "true")
@@ -8391,8 +8376,8 @@ void GUI_App::associate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"Snapmaker_Orca";
+    std::wstring prog_id = L"Snapmaker.Orca.Insiders.1";
+    std::wstring prog_desc = L"Snapmaker Orca Insiders";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;
@@ -8416,8 +8401,8 @@ void GUI_App::disassociate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"Snapmaker_Orca";
+    std::wstring prog_id = L"Snapmaker.Orca.Insiders.1";
+    std::wstring prog_desc = L"Snapmaker Orca Insiders";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;

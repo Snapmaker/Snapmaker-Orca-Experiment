@@ -1,14 +1,14 @@
 
-<h1> <p "font-size:200px;"> Snapmaker Orca</p> </h1>
+<h1> <p "font-size:200px;"> Snapmaker Orca Insiders</p> </h1>
 
 [![Build all](https://github.com/Snapmaker/OrcaSlicer/actions/workflows/build_all.yml/badge.svg?branch=main)](https://github.com/Snapmaker/OrcaSlicer/actions/workflows/build_all.yml)
-<br>Snapmaker Orca is an open source slicer for FDM printers based on OrcaSlicer.
+<br>Snapmaker Orca Insiders is the experimental edition of Snapmaker Orca. It uses a separate settings folder. Snapmaker Orca is an open source slicer for FDM printers based on OrcaSlicer.
  
 
 
 # Download
 
-### Stable Release
+### Stable release (Snapmaker Orca)
 📥 **[Download the Latest Stable Release](https://github.com/Snapmaker/OrcaSlicer/releases/latest)**  
 Visit our GitHub Releases page for the latest stable version of Snapmaker Slicer, recommended for most users.
 
