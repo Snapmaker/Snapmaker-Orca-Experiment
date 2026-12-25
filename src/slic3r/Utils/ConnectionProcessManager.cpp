@@ -1,4 +1,5 @@
 #include "ConnectionProcessManager.hpp"
+#include "common_func/AppIdentity.hpp"
 #include "macos/ConnectionCliIdentity.hpp"
 
 #undef pid_t
@@ -13,6 +14,8 @@
 #include <nlohmann/json.hpp>
 
 #ifdef _WIN32
+#include <boost/nowide/convert.hpp>
+#include <boost/process/env.hpp>
 #include <boost/process/windows.hpp>
 #include <boost/algorithm/string.hpp>
 #include <winsock2.h>
@@ -101,6 +104,11 @@ constexpr std::uint64_t maximum_owner_pid()
 #if defined(__APPLE__) || defined(__linux__)
 boost::filesystem::path cli_data_dir()
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    const std::string variant_data_dir = Slic3r::data_dir();
+    if (!variant_data_dir.empty())
+        return boost::filesystem::path{variant_data_dir} / "snapmaker_control" / "data";
+#endif
     boost::filesystem::path base;
 #if defined(__APPLE__)
     const char* home = std::getenv("HOME");
@@ -118,7 +126,7 @@ boost::filesystem::path cli_data_dir()
 #endif
     if (base.empty())
         return boost::filesystem::path{Slic3r::data_dir()} / "snapmaker_control" / "data";
-    return base / "Snapmaker_Orca" / "snapmaker_control" / "data";
+    return base / SLIC3R_APP_KEY / "snapmaker_control" / "data";
 }
 
 boost::filesystem::path shared_cli_lock_path() { return cli_data_dir() / "snapmaker_control.lock"; }
@@ -469,7 +477,25 @@ bool launch_app_bundle(const boost::filesystem::path&  app_bundle,
 {
     namespace bp = boost::process;
 
-    std::vector<std::string> open_arguments{"-n", "-g", "-a", app_bundle.string(), "--args"};
+    std::vector<std::string> open_arguments{"-n", "-g"};
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    const std::string variant_data_dir = Slic3r::data_dir();
+    if (!variant_data_dir.empty()) {
+        const std::string variant_conf_path =
+            (boost::filesystem::path{variant_data_dir} / (SLIC3R_APP_KEY ".conf")).string();
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMKER_ORCA_DATA_DIR=" + variant_data_dir);
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMAKER_ORCA_DATA_DIR=" + variant_data_dir);
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMKER_ORCA_CONF=" + variant_conf_path);
+        open_arguments.push_back("--env");
+        open_arguments.push_back("SNAPMAKER_ORCA_CONF=" + variant_conf_path);
+    }
+#endif
+    open_arguments.push_back("-a");
+    open_arguments.push_back(app_bundle.string());
+    open_arguments.push_back("--args");
     open_arguments.insert(open_arguments.end(), arguments.begin(), arguments.end());
 
     BOOST_LOG_TRIVIAL(info) << "connection app launch: bundle=" << app_bundle
@@ -1031,9 +1057,9 @@ std::string_view ConnectionProcessManager::cli_executable_name()
 {
 #if defined(_WIN32)
 #if defined(_M_X64) || defined(__x86_64__)
-    return "snapmaker_control_windows_x64.exe";
+    return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_x64.exe";
 #elif defined(_M_ARM64) || defined(__aarch64__)
-    return "snapmaker_control_windows_arm64.exe";
+    return SNAPMAKER_CONTROL_CLI_PREFIX "_windows_arm64.exe";
 #else
 #error "unsupported Windows architecture for the snapmaker_control CLI"
 #endif
@@ -1191,13 +1217,49 @@ ConnectionProcessManager::ProcessRunner ConnectionProcessManager::default_runner
                                 << ", arguments=" << format_arguments(arguments);
 
         try {
+            auto launch_default = [&]() {
 #ifdef _WIN32
-            child = boost::process::child(config.executable, boost::process::args = arguments, boost::process::std_out > stdout_pipe,
-                                          boost::process::std_err > boost::process::null, boost::process::windows::create_no_window,
-                                          launch_error);
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null,
+                                              boost::process::windows::create_no_window, launch_error);
 #else
-            child = boost::process::child(config.executable, boost::process::args = arguments, boost::process::std_out > stdout_pipe,
-                                          boost::process::std_err > boost::process::null, launch_error);
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null, launch_error);
+#endif
+            };
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+            const std::string variant_data_dir = Slic3r::data_dir();
+            if (!variant_data_dir.empty()) {
+                const std::string variant_conf_path =
+                    (boost::filesystem::path{variant_data_dir} / (SLIC3R_APP_KEY ".conf")).string();
+#ifdef _WIN32
+                auto env = boost::this_process::wenvironment();
+                env[L"SNAPMKER_ORCA_DATA_DIR"]  = boost::nowide::widen(variant_data_dir);
+                env[L"SNAPMAKER_ORCA_DATA_DIR"] = boost::nowide::widen(variant_data_dir);
+                env[L"SNAPMKER_ORCA_CONF"]      = boost::nowide::widen(variant_conf_path);
+                env[L"SNAPMAKER_ORCA_CONF"]     = boost::nowide::widen(variant_conf_path);
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null,
+                                              env, boost::process::windows::create_no_window, launch_error);
+#else
+                auto env = boost::this_process::environment();
+                env["SNAPMKER_ORCA_DATA_DIR"]  = variant_data_dir;
+                env["SNAPMAKER_ORCA_DATA_DIR"] = variant_data_dir;
+                env["SNAPMKER_ORCA_CONF"]      = variant_conf_path;
+                env["SNAPMAKER_ORCA_CONF"]     = variant_conf_path;
+                child = boost::process::child(config.executable, boost::process::args = arguments,
+                                              boost::process::std_out > stdout_pipe,
+                                              boost::process::std_err > boost::process::null,
+                                              env, launch_error);
+#endif
+            } else {
+                launch_default();
+            }
+#else
+            launch_default();
 #endif
         } catch (const std::exception& exception) {
             result.launch_failed = true;

@@ -246,7 +246,7 @@ bool prompt_in_chinese()
 {
     const auto home = SnapmakerUninstall::home_path();
     if (!home.empty()) {
-        const auto conf = home / "Library" / "Application Support" / SnapmakerUninstall::kDataDirName / "Snapmaker_Orca.conf";
+        const auto conf = home / "Library" / "Application Support" / SnapmakerUninstall::kDataDirName / (std::string(SnapmakerUninstall::kDataDirName) + ".conf");
         const std::string conf_text = read_text(conf);
         if (const auto language = json_string_field(conf_text, "language"))
             return language_is_chinese(*language);
@@ -268,7 +268,7 @@ Choice ask_user()
         "nsApp's setActivationPolicy:(current application's NSApplicationActivationPolicyRegular)\n"
         "nsApp's activateIgnoringOtherApps:true\n"
         "set alert to current application's NSAlert's alloc()'s init()\n"
-        "alert's setMessageText:\"Snapmaker Orca已从「应用程序」中移除。\"\n"
+        "alert's setMessageText:\"" SLIC3R_APP_NAME "已从「应用程序」中移除。\"\n"
         "alert's setInformativeText:\"勾选「删除个人数据」将清除预设、登录状态及缓存等本机配置，此操作无法恢复。\"\n"
         "alert's setAlertStyle:(current application's NSAlertStyleWarning)\n"
         "alert's addButtonWithTitle:\"完成\"\n"
@@ -308,7 +308,7 @@ Choice ask_user()
         "nsApp's setActivationPolicy:(current application's NSApplicationActivationPolicyRegular)\n"
         "nsApp's activateIgnoringOtherApps:true\n"
         "set alert to current application's NSAlert's alloc()'s init()\n"
-        "alert's setMessageText:\"Snapmaker Orca has been removed from \\\"Applications\\\".\"\n"
+        "alert's setMessageText:\"" SLIC3R_APP_NAME " has been removed from \\\"Applications\\\".\"\n"
         "alert's setInformativeText:\"Selecting \\\"Delete personal data\\\" will clear slicing presets, login status, cached local data, and other local settings. This action cannot be undone.\"\n"
         "alert's setAlertStyle:(current application's NSAlertStyleWarning)\n"
         "alert's addButtonWithTitle:\"Done\"\n"

@@ -1,5 +1,6 @@
 #ifdef __linux__
 #include "DesktopIntegrationDialog.hpp"
+#include "common_func/AppIdentity.hpp"
 #include "GUI_App.hpp"
 #include "GUI.hpp"
 #include "format.hpp"
@@ -293,8 +294,10 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Copy icon Snapmaker_Orca.png from resources_dir()/icons to target_dir_icons/icons/
         if (contains_path_dir(target_candidates[i], "images")) {
             target_dir_icons = target_candidates[i];
-            std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca.png",resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+            std::string icon_path = GUI::format("%1%/images/%2%.png", resources_dir(), SLIC3R_APP_KEY);
+            if (!boost::filesystem::exists(icon_path))
+                icon_path = GUI::format("%1%/images/Snapmaker_Orca.png", resources_dir());
+            std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path, version_suffix);
             if (copy_icon(icon_path, dest_path))
                 break; // success
             else
@@ -305,8 +308,10 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 create_path(into_u8(wxFileName::GetHomeDir()), ".local/share/icons" + icon_theme_dirs);
                 // copy icon
                 target_dir_icons = GUI::format("%1%/.local/share",wxFileName::GetHomeDir());
-                std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca.png",resources_dir());
-                std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+                std::string icon_path = GUI::format("%1%/images/%2%.png", resources_dir(), SLIC3R_APP_KEY);
+                if (!boost::filesystem::exists(icon_path))
+                    icon_path = GUI::format("%1%/images/Snapmaker_Orca.png", resources_dir());
+                std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path, version_suffix);
                 if (!contains_path_dir(target_dir_icons, "images") 
                     || !copy_icon(icon_path, dest_path)) {
                 	// every attempt failed - icon wont be present
@@ -316,10 +321,10 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         }
     }
     if(target_dir_icons.empty()) {
-        BOOST_LOG_TRIVIAL(error) << "Copying Snapmaker_Orca icon to icons directory failed.";
+        BOOST_LOG_TRIVIAL(error) << "Copying " << SLIC3R_APP_KEY << " icon to icons directory failed.";
     } else 
     	// save path to icon
-        app_config->set("desktop_integration_icon_slicer_path", GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix));
+        app_config->set("desktop_integration_icon_slicer_path", GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path, version_suffix));
 
     // desktop file
     // iterate thru target_candidates to find applications folder
@@ -330,9 +335,9 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             // Write slicer desktop file
             std::string desktop_file = GUI::format(
                 "[Desktop Entry]\n"
-                "Name=Snapmaker_Orca%1%\n"
+                "Name=" SLIC3R_APP_KEY "%1%\n"
                 "GenericName=3D Printing Software\n"
-                "Icon=Snapmaker_Orca%2%\n"
+                "Icon=" SLIC3R_APP_KEY "%2%\n"
                 "Exec=\"%3%\" %%F\n"
                 "Terminal=false\n"
                 "Type=Application\n"
@@ -340,15 +345,15 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 "Categories=Graphics;3DGraphics;Engineering;\n"
                 "Keywords=3D;Printing;Slicer;slice;3D;printer;convert;gcode;stl;obj;amf;SLA\n"
                 "StartupNotify=false\n"
-                "StartupWMClass=snapmaker-orca\n", name_suffix, version_suffix, excutable_path);
+                "StartupWMClass=" SLIC3R_APP_CMD "\n", name_suffix, version_suffix, excutable_path);
 
-            std::string path = GUI::format("%1%/applications/Snapmaker_Orca%2%.desktop", target_dir_desktop, version_suffix);
+            std::string path = GUI::format("%1%/applications/" SLIC3R_APP_KEY "%2%.desktop", target_dir_desktop, version_suffix);
             if (create_desktop_file(path, desktop_file)){
-                BOOST_LOG_TRIVIAL(debug) << "Snapmaker_Orca.desktop file installation success.";
+                BOOST_LOG_TRIVIAL(debug) << SLIC3R_APP_KEY ".desktop file installation success.";
                 break;
             } else {
             	// write failed - try another path
-                BOOST_LOG_TRIVIAL(debug) << "Attempt to Snapmaker_Orca.desktop file installation failed. failed path: " << target_candidates[i];
+                BOOST_LOG_TRIVIAL(debug) << "Attempt to " SLIC3R_APP_KEY ".desktop file installation failed. failed path: " << target_candidates[i];
                 target_dir_desktop.clear(); 
             }
             // if all failed - try creating default home folder
@@ -357,7 +362,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 create_path(into_u8(wxFileName::GetHomeDir()), ".local/share/applications");
                 // create desktop file
                 target_dir_desktop = GUI::format("%1%/.local/share",wxFileName::GetHomeDir());
-                std::string path = GUI::format("%1%/applications/Snapmaker_Orca%2%.desktop", target_dir_desktop, version_suffix);
+                std::string path = GUI::format("%1%/applications/" SLIC3R_APP_KEY "%2%.desktop", target_dir_desktop, version_suffix);
                 if (contains_path_dir(target_dir_desktop, "applications")) {
                     if (!create_desktop_file(path, desktop_file)) {    
                         // Desktop file not written - end desktop integration
@@ -379,7 +384,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         return;
     }
     // save path to desktop file
-    app_config->set("desktop_integration_app_path", GUI::format("%1%/applications/Snapmaker Orca%2%.desktop", target_dir_desktop, version_suffix));
+    app_config->set("desktop_integration_app_path", GUI::format("%1%/applications/" SLIC3R_APP_KEY "%2%.desktop", target_dir_desktop, version_suffix));
 
     // Repeat for Gcode viewer - use same paths as for slicer files
     // Do NOT add gcode viewer desktop file on ChromeOS
@@ -457,6 +462,11 @@ void DesktopIntegrationDialog::undo_desktop_intgration()
 
 void DesktopIntegrationDialog::perform_downloader_desktop_integration(std::string url_prefix)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    // Variant builds must not claim shared URL schemes (e.g. snapmaker-orca://).
+    BOOST_LOG_TRIVIAL(info) << "Skipping URL scheme desktop integration in variant build: " << url_prefix;
+    return;
+#else
     BOOST_LOG_TRIVIAL(debug) << "performing downloader desktop integration. " << url_prefix ;
     // Path to appimage
     const char* appimage_env = std::getenv("APPIMAGE");
@@ -607,6 +617,7 @@ void DesktopIntegrationDialog::perform_downloader_desktop_integration(std::strin
     BOOST_LOG_TRIVIAL(debug) << "system result: " << r;
 
     wxGetApp().plater()->get_notification_manager()->push_notification(NotificationType::DesktopIntegrationSuccess);
+#endif // !SNAPMAKER_IS_VARIANT_BUILD
 }
 void DesktopIntegrationDialog::undo_downloader_registration()
 {

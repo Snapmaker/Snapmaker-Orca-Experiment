@@ -14,6 +14,10 @@ on:
         description: 'Force full rebuild (bypass dependency cache)'
         type: boolean
         default: false
+      app-variant:
+        description: 'Optional variant suffix (e.g. MCP_Plugin). Empty = official Snapmaker Orca. Only [A-Za-z0-9_-] allowed.'
+        type: string
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -39,10 +43,11 @@ jobs:
       os: ${{ matrix.os }}
       arch: ${{ matrix.arch }}
       build-deps-only: ${{ inputs.build-deps-only || false }}
+      app-variant: ${{ inputs.app-variant || '' }}
     secrets: inherit
   flatpak:
     name: "Flatpak"
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build-deps-only }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.build-deps-only) && (inputs.app-variant == '' || inputs.app-variant == null) }}
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
       cancel-in-progress: false

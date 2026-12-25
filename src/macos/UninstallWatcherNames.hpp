@@ -1,5 +1,27 @@
 #pragma once
 
+#if defined(__has_include)
+#if __has_include("common_func/AppIdentity.hpp")
+#include "common_func/AppIdentity.hpp"
+#endif
+#endif
+
+#ifndef SLIC3R_APP_NAME
+#define SLIC3R_APP_NAME "Snapmaker Orca"
+#endif
+#ifndef SLIC3R_APP_KEY
+#define SLIC3R_APP_KEY "Snapmaker_Orca"
+#endif
+#ifndef SNAPMAKER_MACOS_BUNDLE_ID
+#define SNAPMAKER_MACOS_BUNDLE_ID "com.snapmaker.snapmaker-orca"
+#endif
+#ifndef SNAPMAKER_WATCHER_LABEL
+#define SNAPMAKER_WATCHER_LABEL "com.snapmaker.orca-monitor"
+#endif
+#ifndef SNAPMAKER_WATCHER_NAME
+#define SNAPMAKER_WATCHER_NAME "Snapmaker Orca Monitor"
+#endif
+
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -10,11 +32,11 @@
 
 namespace SnapmakerUninstall {
 
-inline constexpr char kLabel[]          = "com.snapmaker.orca-monitor";
-inline constexpr char kBundleId[]       = "com.snapmaker.snapmaker-orca";
-inline constexpr char kAppBundleName[]  = "Snapmaker Orca.app";
-inline constexpr char kDataDirName[]    = "Snapmaker_Orca";
-inline constexpr char kHelperFileName[] = "Snapmaker Orca Monitor";
+inline constexpr char kLabel[]          = SNAPMAKER_WATCHER_LABEL;
+inline constexpr char kBundleId[]       = SNAPMAKER_MACOS_BUNDLE_ID;
+inline constexpr char kAppBundleName[]  = SLIC3R_APP_NAME ".app";
+inline constexpr char kDataDirName[]    = SLIC3R_APP_KEY;
+inline constexpr char kHelperFileName[] = SNAPMAKER_WATCHER_NAME;
 inline constexpr char kWatchFileName[]  = "watch.json";
 inline constexpr char kLogFileName[]    = "watcher.log";
 
