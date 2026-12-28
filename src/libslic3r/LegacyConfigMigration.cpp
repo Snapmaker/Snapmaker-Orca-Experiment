@@ -83,7 +83,8 @@ bool parse_and_sanitize_conf(const fs::path& src_path, nlohmann::json& out_json,
 
 bool write_json_atomic(const fs::path& target_path, const nlohmann::json& j, std::string& err)
 {
-    const fs::path tmp_path = target_path.string() + ".tmp";
+    fs::path tmp_path = target_path;
+    tmp_path += ".tmp";
     {
         boost::nowide::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
         if (!ofs.is_open()) {
@@ -131,12 +132,6 @@ void copy_user_tree(const fs::path& src_user_dir, const fs::path& dst_user_dir, 
     fs::create_directories(dst_user_dir, ec);
     if (ec) {
         result.warnings.push_back("Failed to create target user dir " + dst_user_dir.string() + ": " + ec.message());
-        return;
-    }
-
-    const fs::path canonical_src = fs::canonical(src_user_dir, ec);
-    if (ec) {
-        result.warnings.push_back("Failed to canonicalize legacy user dir " + src_user_dir.string() + ": " + ec.message());
         return;
     }
 
@@ -200,7 +195,6 @@ void copy_user_tree(const fs::path& src_user_dir, const fs::path& dst_user_dir, 
 
     if (ec)
         result.warnings.push_back("Error iterating legacy user dir " + src_user_dir.string() + ": " + ec.message());
-    (void)canonical_src;
 }
 
 } // namespace
@@ -291,7 +285,9 @@ LegacyMigrationResult maybe_migrate_legacy_config(
         return result;
     }
 
-    const fs::path target_dir = fs::path(data_dir);
+    fs::path target_dir = fs::path(data_dir).lexically_normal();
+    while (target_dir.has_parent_path() && target_dir.filename() == ".")
+        target_dir = target_dir.parent_path();
     const fs::path legacy_dir = target_dir.parent_path() / SLIC3R_LEGACY_APP_KEY;
     result = migrate_legacy_config_if_needed(target_dir, SLIC3R_APP_KEY, legacy_dir, SLIC3R_LEGACY_APP_KEY);
 

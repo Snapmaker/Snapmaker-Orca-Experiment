@@ -136,6 +136,6 @@ SNAPMAKER_APP_VARIANT=MCP_Plugin ./build_linux.sh -isr
 ```
 
 ### 可选进阶 CMake 覆写参数
-- `-DSLIC3R_APP_NAME_OVERRIDE="Snapmaker Orca Custom Name"`：自定义窗口与 `.app` 展示名（仍不允许 `& < > " '`）。
+- `-DSLIC3R_APP_NAME_OVERRIDE="Snapmaker Orca Custom Name"`：自定义窗口与 `.app` 展示名（仅允许 `^[A-Za-z0-9 _.-]+$`，防止破坏 plist / shell / CMake 列表 / NSIS / sed / AppleScript）。
 - `-DSLIC3R_HTTP_CLIENT_NAME="Snapmaker Orca"`：覆盖 `User-Agent` / `X-BBL-Client-Name`（默认保持 `"Snapmaker Orca"`）。
 - `-DSNAPMAKER_DISABLE_APP_UPDATE_CHECK=0`：若确需在变体构建里调试软件升级弹窗，可显式设为 `0`。

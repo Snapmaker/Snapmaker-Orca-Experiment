@@ -211,3 +211,38 @@ TEST_CASE("LegacyConfigMigration falls back to .bak and survives both corrupt", 
     REQUIRE(res_both.copied_user_files == 1);
     REQUIRE(fs::exists(target2 / "user/default/filament/F.json"));
 }
+
+TEST_CASE("LegacyConfigMigration maybe_migrate respects guards and non-ASCII paths", "[legacy_migration]")
+{
+    TempDir tmp("guards");
+    REQUIRE(Slic3r::maybe_migrate_legacy_config("", false, false).status
+            == Slic3r::LegacyMigrationStatus::SkippedRedefinedOrPortable);
+    REQUIRE(Slic3r::maybe_migrate_legacy_config((tmp.path / "X").string(), true, false).status
+            == Slic3r::LegacyMigrationStatus::SkippedRedefinedOrPortable);
+    REQUIRE(Slic3r::maybe_migrate_legacy_config((tmp.path / "X").string(), false, true).status
+            == Slic3r::LegacyMigrationStatus::SkippedRedefinedOrPortable);
+
+    // Non-ASCII path and trailing separator normalization
+#ifdef _WIN32
+    const fs::path base = tmp.path / fs::path(L"\u7528\u6237\u76ee\u5f55");
+#else
+    const fs::path base = tmp.path / fs::path("\xe7\x94\xa8\xe6\x88\xb7\xe7\x9b\xae\xe5\xbd\x95");
+#endif
+    const fs::path legacy = base / "Snapmaker_Orca";
+    const fs::path target = base / "Snapmaker_Orca_MCP_Plugin";
+    write_text(legacy / "user/default/process/P.json", R"({"name":"P"})");
+    write_text(legacy / "Snapmaker_Orca.conf", R"({"app":{"language":"zh_CN","slicer_uuid":"u"}})");
+
+    const auto res = Slic3r::migrate_legacy_config_if_needed(
+        fs::path(target.string() + "/").lexically_normal().parent_path(),
+        "Snapmaker_Orca_MCP_Plugin",
+        legacy,
+        "Snapmaker_Orca");
+    REQUIRE(res.status == Slic3r::LegacyMigrationStatus::Migrated);
+    REQUIRE(res.copied_user_files == 1);
+    REQUIRE(res.migrated_conf);
+    REQUIRE(fs::exists(target / "user/default/process/P.json"));
+    const auto parsed = nlohmann::json::parse(read_text(target / "Snapmaker_Orca_MCP_Plugin.conf"));
+    REQUIRE(parsed["app"]["language"] == "zh_CN");
+    REQUIRE_FALSE(parsed["app"].contains("slicer_uuid"));
+}

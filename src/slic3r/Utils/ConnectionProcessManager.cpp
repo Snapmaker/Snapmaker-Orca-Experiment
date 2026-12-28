@@ -15,7 +15,6 @@
 
 #ifdef _WIN32
 #include <boost/nowide/convert.hpp>
-#include <boost/process/env.hpp>
 #include <boost/process/windows.hpp>
 #include <boost/algorithm/string.hpp>
 #include <winsock2.h>
@@ -1235,7 +1234,7 @@ ConnectionProcessManager::ProcessRunner ConnectionProcessManager::default_runner
                 const std::string variant_conf_path =
                     (boost::filesystem::path{variant_data_dir} / (SLIC3R_APP_KEY ".conf")).string();
 #ifdef _WIN32
-                auto env = boost::this_process::wenvironment();
+                boost::process::wenvironment env = boost::this_process::wenvironment();
                 env[L"SNAPMKER_ORCA_DATA_DIR"]  = boost::nowide::widen(variant_data_dir);
                 env[L"SNAPMAKER_ORCA_DATA_DIR"] = boost::nowide::widen(variant_data_dir);
                 env[L"SNAPMKER_ORCA_CONF"]      = boost::nowide::widen(variant_conf_path);
@@ -1245,7 +1244,7 @@ ConnectionProcessManager::ProcessRunner ConnectionProcessManager::default_runner
                                               boost::process::std_err > boost::process::null,
                                               env, boost::process::windows::create_no_window, launch_error);
 #else
-                auto env = boost::this_process::environment();
+                boost::process::environment env = boost::this_process::environment();
                 env["SNAPMKER_ORCA_DATA_DIR"]  = variant_data_dir;
                 env["SNAPMAKER_ORCA_DATA_DIR"] = variant_data_dir;
                 env["SNAPMKER_ORCA_CONF"]      = variant_conf_path;

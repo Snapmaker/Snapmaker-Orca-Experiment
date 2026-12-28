@@ -609,6 +609,7 @@ if [[ -n "${BUILD_ORCA}" ]] ; then
     if [[ -n "${ORCA_UPDATER_SIG_KEY}" ]] ; then
         BUILD_ARGS+=(-DORCA_UPDATER_SIG_KEY="${ORCA_UPDATER_SIG_KEY}")
     fi
+    BUILD_ARGS+=(-DSNAPMAKER_APP_VARIANT="${SNAPMAKER_APP_VARIANT:-}")
 
     echo "Staging snapmaker_connect..."
     case "$(uname -m)" in

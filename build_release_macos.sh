@@ -232,10 +232,10 @@ function build_slicer() {
         # determine source app path (handle both display name and underscore name)
         APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/${APP_BUNDLE_NAME}"
         if [ ! -d "$APP_SOURCE_PATH" ]; then
-            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker Orca.app"
+            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker_Orca.app"
         fi
         if [ ! -d "$APP_SOURCE_PATH" ]; then
-            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker_Orca.app"
+            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker Orca.app"
         fi
         if [ ! -d "$APP_SOURCE_PATH" ]; then
             echo "Error: cannot find built app bundle at $APP_SOURCE_PATH"

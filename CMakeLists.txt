@@ -80,10 +80,10 @@ if(NOT SNAPMAKER_APP_VARIANT STREQUAL "")
     set(SLIC3R_APP_KEY "Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}")
     string(REPLACE "_" " " _variant_display "${SNAPMAKER_APP_VARIANT}")
     if(DEFINED SLIC3R_APP_NAME_OVERRIDE AND NOT SLIC3R_APP_NAME_OVERRIDE STREQUAL "")
-        if(SLIC3R_APP_NAME_OVERRIDE MATCHES "[&<>\"']")
+        if(NOT SLIC3R_APP_NAME_OVERRIDE MATCHES "^[A-Za-z0-9 _.-]+$")
             message(FATAL_ERROR
                 "Invalid SLIC3R_APP_NAME_OVERRIDE='${SLIC3R_APP_NAME_OVERRIDE}'. "
-                "Characters &, <, >, \", ' are disallowed (unsafe in plist XML, Win32 menus, and shell scripts).")
+                "Only [A-Za-z0-9 _.-] are allowed (unsafe in plist XML, shell scripts, CMake lists, NSIS, sed, and AppleScript).")
         endif()
         set(SLIC3R_APP_NAME "${SLIC3R_APP_NAME_OVERRIDE}")
     else()
@@ -1185,14 +1185,16 @@ set (CPACK_NSIS_DISPLAY_NAME "${CPACK_PACKAGE_NAME}")
 set (CPACK_NSIS_PACKAGE_NAME "${CPACK_PACKAGE_NAME} V${Snapmaker_VERSION}")
 # Pre-fill the directory page with the existing install path on overwrite
 # (logic lives in cmake/nsis/SnapmakerDirPre.nsh, configured into binary dir).
-set(_snapmaker_nsis_tpl_dir "${CMAKE_BINARY_DIR}/cmake/cpack")
-file(MAKE_DIRECTORY "${_snapmaker_nsis_tpl_dir}")
-file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerDirPre.nsh" _snapmaker_dirpre_content ENCODING UTF-8)
-string(REPLACE "@SLIC3R_APP_KEY@" "${SLIC3R_APP_KEY}" _snapmaker_dirpre_content "${_snapmaker_dirpre_content}")
-string(REPLACE "@SLIC3R_APP_NAME@" "${SLIC3R_APP_NAME}" _snapmaker_dirpre_content "${_snapmaker_dirpre_content}")
-file(WRITE "${_snapmaker_nsis_tpl_dir}/SnapmakerDirPre.nsh" "${_snapmaker_dirpre_content}")
-file(TO_NATIVE_PATH "${_snapmaker_nsis_tpl_dir}/SnapmakerDirPre.nsh" _snapmaker_dirpre_nsh)
-set (CPACK_NSIS_DEFINES "!define MUI_STARTMENUPAGE_DEFAULTFOLDER \"${CPACK_PACKAGE_NAME}\"\n!include \"${_snapmaker_dirpre_nsh}\"")
+if (WIN32)
+    set(_snapmaker_nsis_tpl_dir "${CMAKE_BINARY_DIR}/cmake/cpack")
+    file(MAKE_DIRECTORY "${_snapmaker_nsis_tpl_dir}")
+    file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerDirPre.nsh" _snapmaker_dirpre_content)
+    string(REPLACE "@SLIC3R_APP_KEY@" "${SLIC3R_APP_KEY}" _snapmaker_dirpre_content "${_snapmaker_dirpre_content}")
+    string(REPLACE "@SLIC3R_APP_NAME@" "${SLIC3R_APP_NAME}" _snapmaker_dirpre_content "${_snapmaker_dirpre_content}")
+    file(WRITE "${_snapmaker_nsis_tpl_dir}/SnapmakerDirPre.nsh" "${_snapmaker_dirpre_content}")
+    file(TO_NATIVE_PATH "${_snapmaker_nsis_tpl_dir}/SnapmakerDirPre.nsh" _snapmaker_dirpre_nsh)
+    set (CPACK_NSIS_DEFINES "!define MUI_STARTMENUPAGE_DEFAULTFOLDER \"${CPACK_PACKAGE_NAME}\"\n!include \"${_snapmaker_dirpre_nsh}\"")
+endif()
 # Preinstall guard (block-while-running + old-version uninstall prompt) lives in
 # cmake/nsis/SnapmakerPreinstall.nsh.in and is included from the install section
 # via CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS. That variable is set in the WIN32

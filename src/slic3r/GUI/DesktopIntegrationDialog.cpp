@@ -392,8 +392,10 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Icon
         if (!target_dir_icons.empty())
         {
-            std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca-gcodeviewer_192px.png",resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca-gcodeviewer%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+            std::string icon_path = GUI::format("%1%/images/" SLIC3R_APP_KEY "-gcodeviewer_192px.png", resources_dir());
+            if (!boost::filesystem::exists(icon_path))
+                icon_path = GUI::format("%1%/images/Snapmaker_Orca-gcodeviewer_192px.png", resources_dir());
+            std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "-gcodeviewer%3%.png", target_dir_icons, icon_theme_path, version_suffix);
             if (copy_icon(icon_path, dest_path))
                 // save path to icon
                 app_config->set("desktop_integration_icon_viewer_path", dest_path);
@@ -404,9 +406,13 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Desktop file
         std::string desktop_file = GUI::format(
             "[Desktop Entry]\n"
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+            "Name=" SLIC3R_APP_NAME " Gcode Viewer%1%\n"
+#else
             "Name=Bambu Gcode Viewer%1%\n"
+#endif
             "GenericName=3D Printing Software\n"
-            "Icon=Snapmaker_Orca-gcodeviewer%2%\n"
+            "Icon=" SLIC3R_APP_KEY "-gcodeviewer%2%\n"
             "Exec=\"%3%\" --gcodeviewer %%F\n"
             "Terminal=false\n"
             "Type=Application\n"
@@ -415,7 +421,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             "Keywords=3D;Printing;Slicer;\n"
             "StartupNotify=false\n", name_suffix, version_suffix, excutable_path);
 
-        std::string desktop_path = GUI::format("%1%/applications/Snapmaker_OrcaGcodeViewer%2%.desktop", target_dir_desktop, version_suffix);
+        std::string desktop_path = GUI::format("%1%/applications/" SLIC3R_APP_KEY "GcodeViewer%2%.desktop", target_dir_desktop, version_suffix);
         if (create_desktop_file(desktop_path, desktop_file))
             // save path to desktop file
             app_config->set("desktop_integration_app_viewer_path", desktop_path);

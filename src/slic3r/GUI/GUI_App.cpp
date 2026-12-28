@@ -3026,10 +3026,10 @@ bool GUI_App::on_init_inner()
         });
     }
     else {
-#ifdef __WXMSW__
+#if defined(__WXMSW__) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
-#endif // __WXMSW__
+#endif // __WXMSW__ && !SNAPMAKER_IS_VARIANT_BUILD
         // G-code viewer: no PresetUpdater; rules load from bundled resources path only.
         load_filament_hot_bed_nozzle_relations();
     }
@@ -8425,6 +8425,10 @@ static bool del_win_registry(HKEY hkeyHive, const wchar_t *pszVar, const wchar_t
 
 void GUI_App::associate_files(std::wstring extend)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)extend;
+    return;
+#endif
 #ifdef WIN32
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
@@ -8450,6 +8454,10 @@ void GUI_App::associate_files(std::wstring extend)
 
 void GUI_App::disassociate_files(std::wstring extend)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)extend;
+    return;
+#endif
 #ifdef WIN32
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
@@ -8504,6 +8512,10 @@ bool GUI_App::check_url_association(std::wstring url_prefix, std::wstring& reg_b
 
 void GUI_App::associate_url(std::wstring url_prefix)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)url_prefix;
+    return;
+#endif
 #ifdef WIN32
     boost::filesystem::path binary_path(boost::filesystem::canonical(boost::dll::program_location()));
     // the path to binary needs to be correctly saved in string with respect to localized characters
@@ -8531,6 +8543,10 @@ void GUI_App::associate_url(std::wstring url_prefix)
 
 void GUI_App::disassociate_url(std::wstring url_prefix)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)url_prefix;
+    return;
+#endif
 #ifdef WIN32
     wxRegKey key_full(wxRegKey::HKCU, "Software\\Classes\\" + url_prefix + "\\shell\\open\\command");
     if (!key_full.Exists()) {
