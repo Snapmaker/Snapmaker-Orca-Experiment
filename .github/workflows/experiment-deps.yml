@@ -9,6 +9,9 @@ on:
       source-sha:
         required: true
         type: string
+      plan-attempt:
+        required: true
+        type: string
       build-date:
         required: true
         type: string
@@ -30,6 +33,7 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -237,6 +241,7 @@ jobs:
     with:
       source-branch: ${{ inputs.source-branch }}
       source-sha: ${{ inputs.source-sha }}
+      plan-attempt: ${{ inputs.plan-attempt }}
       build-date: ${{ inputs.build-date }}
       app-variant: ${{ inputs.app-variant }}
       revision: ${{ inputs.revision }}

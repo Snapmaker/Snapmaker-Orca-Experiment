@@ -88,6 +88,7 @@ jobs:
       arch: ${{ matrix.arch }}
       source-branch: ${{ needs.checks.outputs.branch }}
       source-sha: ${{ needs.checks.outputs.sha }}
+      plan-attempt: ${{ needs.checks.outputs.plan-attempt }}
       build-date: ${{ needs.checks.outputs.date }}
       app-variant: ${{ needs.checks.outputs.variant }}
       revision: ${{ needs.checks.outputs.revision }}
@@ -177,7 +178,9 @@ jobs:
         ostree refs --repo=verify-repo | grep -Fx "app/io.github.Snapmaker.Snapmaker_Orca_${APP_VARIANT}/$ARCH/master"
     - uses: actions/upload-artifact@v7
       with:
+        name: ${{ env.BUNDLE }}
         path: ${{ env.BUNDLE }}
+        overwrite: ${{ github.run_attempt > 1 }}
         if-no-files-found: error
         archive: false
         retention-days: 7
@@ -207,21 +210,29 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: scripts/packaging
-      - name: Select raw artifacts from this branch and attempt
+      - name: Select raw artifacts since the source was pinned
         id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          PLAN_ATTEMPT: ${{ needs.checks.outputs.plan-attempt }}
         run: |
           run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          export ATTEMPT_START
+          export ATTEMPT_START PLAN_START
           ATTEMPT_START=$(gh api "$run/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
+          # Re-run failed jobs keeps the original checks outputs. Re-run all jobs replaces them.
+          PLAN_START=$ATTEMPT_START
+          if [[ "$PLAN_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
+            PLAN_START=$(gh api "$run/attempts/$PLAN_ATTEMPT" --jq .run_started_at)
+          fi
           echo "ATTEMPT_START=$ATTEMPT_START" >> "$GITHUB_ENV"
+          echo "PLAN_START=$PLAN_START" >> "$GITHUB_ENV"
           gh api --paginate --slurp "$run/artifacts?per_page=100" > artifacts.json
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$GITHUB_REPOSITORY/contents/version.inc?ref=$SOURCE_SHA" > version.inc
           python3 scripts/packaging/experiment_artifacts.py select artifacts.json >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
           artifact-ids: ${{ steps.select.outputs.ids }}
           merge-multiple: true
           skip-decompress: true

@@ -18,6 +18,8 @@ on:
         value: ${{ jobs.checks.outputs.branch }}
       sha:
         value: ${{ jobs.checks.outputs.sha }}
+      plan-attempt:
+        value: ${{ jobs.checks.outputs.plan-attempt }}
       date:
         value: ${{ jobs.checks.outputs.date }}
       variant:
@@ -41,6 +43,7 @@ jobs:
     outputs:
       branch: ${{ steps.source.outputs.branch }}
       sha: ${{ steps.source.outputs.sha }}
+      plan-attempt: ${{ steps.source.outputs.plan-attempt }}
       date: ${{ steps.source.outputs.date }}
       variant: ${{ steps.plan.outputs.variant }}
       revision: ${{ steps.plan.outputs.revision }}
@@ -67,6 +70,7 @@ jobs:
           {
             echo "branch=$TARGET"
             echo "sha=$sha"
+            echo "plan-attempt=$GITHUB_RUN_ATTEMPT"
             echo "date=$(TZ=Asia/Shanghai date +%Y%m%d)"
           } >> "$GITHUB_OUTPUT"
 

@@ -9,6 +9,9 @@ on:
       source-sha:
         required: true
         type: string
+      plan-attempt:
+        required: true
+        type: string
       build-date:
         required: true
         type: string
@@ -38,6 +41,7 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: read
 
 env:
@@ -46,7 +50,8 @@ env:
   BUILD_DATE: ${{ inputs.build-date }}
   SNAPMAKER_APP_VARIANT: ${{ inputs.app-variant }}
   REVISION: ${{ inputs.revision }}
-  SLICE: mac-${{ inputs.app-variant }}-${{ inputs.source-sha }}-${{ github.run_attempt }}
+  # Only the failed architecture may be rebuilt. Both slices belong to the pinned plan.
+  SLICE: mac-${{ inputs.app-variant }}-${{ inputs.source-sha }}-${{ inputs.plan-attempt }}
 
 jobs:
   compile:
@@ -78,6 +83,7 @@ jobs:
       - uses: actions/download-artifact@v8
         if: inputs.force-build
         with:
+          github-token: ${{ github.token }}
           name: ${{ inputs.deps-artifact }}
       - name: Extract fresh dependencies
         if: inputs.force-build
@@ -107,11 +113,12 @@ jobs:
         with:
           name: ${{ env.SLICE }}-${{ matrix.arch }}
           path: ${{ matrix.arch }}.tar
-          retention-days: 2
+          overwrite: ${{ github.run_attempt > 1 }}
+          retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: dSYM-${{ env.SLICE }}-${{ matrix.arch }}
+          name: dSYM-${{ env.SLICE }}-${{ matrix.arch }}-${{ github.run_attempt }}
           path: build/${{ matrix.arch }}/Snapmaker_Orca/dSYM
           retention-days: 7
           if-no-files-found: warn
@@ -127,6 +134,7 @@ jobs:
           sparse-checkout: scripts/packaging
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
           pattern: ${{ env.SLICE }}-*
           merge-multiple: true
       - name: Merge and verify the two bundles
@@ -140,7 +148,9 @@ jobs:
             --date "$BUILD_DATE" --app-variant "$SNAPMAKER_APP_VARIANT" --revision "$REVISION" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
+          name: ${{ env.MAC_DMG }}.dmg
           path: build/universal/${{ env.MAC_DMG }}.dmg
+          overwrite: ${{ github.run_attempt > 1 }}
           if-no-files-found: error
           archive: false
           retention-days: 7
@@ -154,7 +164,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: validator-${{ env.SLICE }}
+          name: validator-${{ env.SLICE }}-${{ github.run_attempt }}
           path: build/universal/validator.dmg
           retention-days: 7
           if-no-files-found: ignore

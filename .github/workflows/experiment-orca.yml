@@ -37,6 +37,7 @@ on:
         required: true
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -70,6 +71,7 @@ jobs:
       - uses: actions/download-artifact@v8
         if: inputs.force-build
         with:
+          github-token: ${{ github.token }}
           name: ${{ inputs.deps-artifact }}
 
       - name: Extract fresh dependencies
@@ -173,7 +175,9 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
+          name: ${{ env.WIN_INSTALLER }}.exe
           path: build/${{ env.WIN_INSTALLER }}.exe
+          overwrite: ${{ github.run_attempt > 1 }}
           if-no-files-found: error
           archive: false
           retention-days: 7
@@ -191,7 +195,9 @@ jobs:
         if: ${{ !cancelled() && steps.portable.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
+          name: ${{ env.WIN_PORTABLE }}.zip
           path: build/${{ env.WIN_PORTABLE }}.zip
+          overwrite: ${{ github.run_attempt > 1 }}
           if-no-files-found: error
           archive: false
           retention-days: 7
@@ -235,7 +241,9 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v7
         with:
+          name: ${{ env.APPIMAGE_NAME }}.AppImage
           path: build/${{ env.APPIMAGE_NAME }}.AppImage
+          overwrite: ${{ github.run_attempt > 1 }}
           if-no-files-found: error
           archive: false
           retention-days: 7

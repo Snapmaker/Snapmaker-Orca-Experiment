@@ -9,27 +9,45 @@ from datetime import datetime
 from pathlib import Path
 
 
-def select(pages, files, attempt_start):
+def select(pages, files, attempt_start, plan_start=None):
     expected = set(files.values())
     if len(expected) != len(files):
         raise ValueError("Duplicate filenames in build plan")
     start = datetime.fromisoformat(attempt_start)
+    # A partial rerun inherits the checks job's pinned source. A full rerun
+    # resolves it again (Nightly may now point to a different commit).
+    earliest = datetime.fromisoformat(plan_start) if plan_start is not None else start
+    if earliest > start:
+        raise ValueError("Build plan starts after the current attempt")
     selected = {}
     ids = set()
+    current = set()
     for page in pages:
         for artifact in page["artifacts"]:
             name = artifact["name"]
             if name not in expected:
                 continue  # Other experiments, debug symbols, dependencies and checksums.
+            created = datetime.fromisoformat(artifact["created_at"])
+            if created < earliest:
+                if plan_start is None:
+                    raise ValueError(f"Previous-attempt artifact: {name}")
+                continue
             artifact_id = artifact["id"]
-            if type(artifact_id) is not int or artifact_id <= 0 or artifact_id in ids or name in selected:
+            if type(artifact_id) is not int or artifact_id <= 0 or artifact_id in ids:
                 raise ValueError(f"Duplicate or invalid artifact: {name}")
-            if artifact["expired"] or datetime.fromisoformat(artifact["created_at"]) < start:
-                raise ValueError(f"Expired or previous-attempt artifact: {name}")
             ids.add(artifact_id)
-            selected[name] = artifact
+            if created >= start:
+                if name in current:
+                    raise ValueError(f"Duplicate artifact in this attempt: {name}")
+                current.add(name)
+            # Match download-artifact's latest-per-name rule across attempts.
+            if name not in selected or artifact_id > selected[name]["id"]:
+                selected[name] = artifact
     if not selected:
         raise ValueError("No artifacts match the requested build plan")
+    for name, artifact in selected.items():
+        if artifact["expired"]:
+            raise ValueError(f"Expired artifact: {name}")
     return selected
 
 
@@ -60,7 +78,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         artifacts = select(json.loads(args.pages.read_text(encoding="utf-8")),
-                           json.loads(os.environ["FILES"]), os.environ["ATTEMPT_START"])
+                           json.loads(os.environ["FILES"]), os.environ["ATTEMPT_START"], os.environ.get("PLAN_START"))
         if args.mode == "select":
             print("ids=" + ",".join(map(str, sorted(item["id"] for item in artifacts.values()))))
         else:

@@ -12,6 +12,8 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts/packaging/experiment_art
 DMG = "Snapmaker_Orca_Insiders_Mac_universal_V2.5.0_MCP_Plugin_R1.dmg"
 ZIP = "Snapmaker_Orca_Insiders_Windows_x64_portable_V2.5.0_MCP_Plugin_R1.zip"
 START = "2026-12-28T03:00:00Z"
+PLAN = "2026-12-28T01:00:00Z"
+EARLIER = "2026-12-28T02:00:00Z"
 
 
 def artifact(name, number):
@@ -51,6 +53,39 @@ class ExperimentArtifactsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "ids=10,20\n")
         self.assertEqual(self.run_helper("select", self.zip).stdout, "ids=10\n")
+
+    def test_retry_mac_reuses_five_successful_packages_from_the_same_plan(self):
+        files = {"MAC_DMG": DMG, "WIN_PORTABLE": ZIP, "WIN_INSTALLER": "windows.exe",
+                 "APPIMAGE_NAME": "ubuntu.AppImage", "FLATPAK_X86_64": "x64.flatpak", "FLATPAK_AARCH64": "arm.flatpak"}
+        self.env.update(FILES=json.dumps(files), PLAN_START=PLAN)
+        previous = [dict(artifact(name, i), created_at=EARLIER) for i, name in enumerate(list(files.values())[1:], 1)]
+        result = self.run_helper("select", *previous, self.dmg)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "ids=1,2,3,4,5,20\n")
+
+    def test_retry_selects_latest_ids_and_verifies_the_same_files_regardless_of_page_order(self):
+        self.env["PLAN_START"] = PLAN
+        old = dict(self.dmg, id=1, created_at=PLAN, digest="sha256:" + "0" * 64)
+        previous = dict(self.zip, created_at=EARLIER)
+        for items in [(old, previous, self.dmg), (self.dmg, previous, old)]:
+            self.assertEqual(self.run_helper("select", *items).stdout, "ids=10,20\n")
+            result = self.run_helper("receipt", *items)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            files = json.loads(self.manifest.read_text())["files"]
+            self.assertEqual((files[ZIP]["id"], files[DMG]["id"]), (10, 20))
+
+    def test_retry_of_verifier_only_uses_newest_previous_upload_without_fallback(self):
+        self.env["PLAN_START"] = PLAN
+        old = dict(self.dmg, id=1, created_at=PLAN)
+        newer = dict(self.dmg, created_at=EARLIER)
+        self.assertEqual(self.run_helper("select", newer, old).stdout, "ids=20\n")
+        self.assertNotEqual(self.run_helper("select", old, dict(newer, expired=True)).returncode, 0)
+
+    def test_full_rerun_excludes_previous_plan_even_with_matching_names(self):
+        self.env["PLAN_START"] = START
+        stale = dict(self.zip, created_at=EARLIER)
+        self.assertEqual(self.run_helper("select", stale, self.dmg).stdout, "ids=20\n")
+        self.assertNotEqual(self.run_helper("select", stale).returncode, 0)
 
     def test_reject_unusable_selection(self):
         for items in [
