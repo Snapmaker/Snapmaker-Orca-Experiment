@@ -1,0 +1,248 @@
+name: Experiment native application
+
+on:
+  workflow_call:
+    inputs:
+      source-branch:
+        required: true
+        type: string
+      source-sha:
+        required: true
+        type: string
+      build-date:
+        required: true
+        type: string
+      app-variant:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      os:
+        required: true
+        type: string
+      arch:
+        required: false
+        type: string
+      force-build:
+        type: boolean
+      cache-key:
+        required: true
+        type: string
+      cache-path:
+        required: true
+        type: string
+      deps-artifact:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build_orca:
+    name: Build Snapmaker Orca
+    runs-on: ${{ inputs.os }}
+    env:
+      SNAPMAKER_APP_VARIANT: ${{ inputs.app-variant }}
+      AUX_SUFFIX: -${{ inputs.app-variant }}-${{ github.run_attempt }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source-sha }}
+          lfs: true
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Restore cached dependencies
+        if: ${{ !inputs.force-build }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ inputs.cache-path }}
+          key: ${{ inputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+        with:
+          cmakeVersion: "~3.28.0"
+
+      - uses: actions/download-artifact@v8
+        if: inputs.force-build
+        with:
+          name: ${{ inputs.deps-artifact }}
+
+      - name: Extract fresh dependencies
+        if: inputs.force-build
+        shell: bash
+        env:
+          CACHE_PATH: ${{ inputs.cache-path }}
+        run: |
+          mkdir -p "$CACHE_PATH"
+          cd "$CACHE_PATH"
+          cmake -E tar xf "$GITHUB_WORKSPACE/deps.tar.zst"
+          rm "$GITHUB_WORKSPACE/deps.tar.zst"
+
+      - name: Prepare app display name and package names
+        shell: bash
+        env:
+          SOURCE_BRANCH: ${{ inputs.source-branch }}
+          SOURCE_SHA: ${{ inputs.source-sha }}
+          BUILD_DATE: ${{ inputs.build-date }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" scripts/packaging/prepare_packages.py --github-env \
+            --branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" --date "$BUILD_DATE" \
+            --app-variant "$SNAPMAKER_APP_VARIANT" --revision "$REVISION" >> "$GITHUB_ENV"
+
+      - name: setup MSVC
+        if: runner.os == 'Windows'
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build slicer Win
+        if: runner.os == 'Windows'
+        working-directory: ${{ github.workspace }}
+        env:
+          WindowsSdkDir: 'C:\Program Files (x86)\Windows Kits\10\'
+          WindowsSDKVersion: '10.0.26100.0\'
+        run: .\build_release_vs2022.bat slicer
+
+      - name: Install Ubuntu build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf build-essential cmake curl eglexternalplatform-dev \
+            extra-cmake-modules file git libcairo2-dev libcurl4-openssl-dev libdbus-1-dev libglew-dev libglu1-mesa-dev \
+            libgstreamer1.0-dev libgstreamerd-3-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-good1.0-dev \
+            libgtk-3-dev libmspack-dev libsecret-1-dev libsoup2.4-dev libssl-dev libudev-dev libwayland-dev \
+            libwebkit2gtk-4.1-dev libxkbcommon-dev locales locales-all m4 pkgconf sudo wayland-protocols wget libfuse2t64
+          sudo ./build_linux.sh -ur
+          sudo chown "$USER" -R ./
+
+      - name: Build slicer and AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: ORCA_REQUIRE_APPIMAGE=1 ./build_linux.sh -isr
+
+      - name: Validate installed app identity
+        shell: bash
+        run: |
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" scripts/packaging/check_identity.py build --app-variant "$SNAPMAKER_APP_VARIANT" \
+            --version "$ver" --github-env >> "$GITHUB_ENV"
+
+      - name: Check installed Windows launcher and Connect helper
+        id: win_stage
+        if: runner.os == 'Windows'
+        working-directory: build/Snapmaker_Orca
+        shell: bash
+        run: |
+          test -s "$SLIC3R_APP_CMD.exe"
+          test -s "resources/${SNAPMAKER_CONTROL_CLI_PREFIX}_windows_x64.exe"
+          test ! -e snapmaker-orca.exe
+          test ! -e resources/snapmaker_control_windows_x64.exe
+
+      - name: Install NSIS
+        if: runner.os == 'Windows'
+        run: choco install nsis -y
+
+      - name: Build and verify Windows installer
+        if: runner.os == 'Windows'
+        working-directory: build
+        shell: bash
+        run: |
+          cpack -G NSIS \
+            -D "CPACK_NSIS_DISPLAY_NAME=$SLIC3R_APP_NAME" \
+            -D "CPACK_NSIS_PACKAGE_NAME=$SLIC3R_APP_NAME $ver"
+          nsi=$(find _CPack_Packages -name project.nsi -print -quit)
+          grep -F "Name \"$SLIC3R_APP_NAME $ver\"" "$nsi"
+          grep -A1 -F 'Push "DisplayName"' "$nsi" | grep -F "Push \"$SLIC3R_APP_NAME\""
+          grep -F "WriteRegStr SHCTX \"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$SLIC3R_APP_KEY\"" "$nsi"
+          installer="${SLIC3R_APP_KEY}_Windows_Installer_${ver}.exe"
+          test -s "$installer"
+          7z l -slt "$installer" > installer-contents.txt
+          grep -F "$SLIC3R_APP_CMD.exe" installer-contents.txt
+          grep -F "${SNAPMAKER_CONTROL_CLI_PREFIX}_windows_x64.exe" installer-contents.txt
+          mv "$installer" "$WIN_INSTALLER.exe"
+
+      - name: Upload artifacts Win installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/${{ env.WIN_INSTALLER }}.exe
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+
+      - name: Pack and verify Windows portable ZIP
+        id: portable
+        if: ${{ !cancelled() && steps.win_stage.outcome == 'success' }}
+        working-directory: ${{ github.workspace }}/build
+        shell: bash
+        run: |
+          7z a -tzip "$WIN_PORTABLE.zip" Snapmaker_Orca
+          7z t "$WIN_PORTABLE.zip"
+
+      - name: Upload artifacts Win zip
+        if: ${{ !cancelled() && steps.portable.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/${{ env.WIN_PORTABLE }}.zip
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+
+      - name: Pack PDB
+        if: runner.os == 'Windows'
+        working-directory: ${{ github.workspace }}/build/src/Release
+        shell: cmd
+        run: '"C:/Program Files/7-Zip/7z.exe" a -m0=lzma2 -mx9 Debug_PDB_${{ env.ver }}_for_developers_only.7z  *.pdb'
+
+      - name: Upload artifacts Win PDB
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDB${{ env.AUX_SUFFIX }}
+          path: ${{ github.workspace }}/build/src/Release/Debug_PDB_${{ env.ver }}_for_developers_only.7z
+
+      - name: Upload Snapmaker_Orca_profile_validator Win
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapmaker_Orca_profile_validator_Windows_${{ env.ver }}${{ env.AUX_SUFFIX }}
+          path: ${{ github.workspace }}/build/src/Release/Snapmaker_Orca_profile_validator.exe
+
+      - name: Stage and verify AppImage
+        if: runner.os == 'Linux'
+        working-directory: build
+        shell: bash
+        run: |
+          mv "${SLIC3R_APP_KEY}_Linux_${ver}.AppImage" "$APPIMAGE_NAME.AppImage"
+          chmod +x "$APPIMAGE_NAME.AppImage"
+          "./$APPIMAGE_NAME.AppImage" --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+          test -x "squashfs-root/bin/$SLIC3R_APP_CMD"
+          test -s "squashfs-root/$SLIC3R_APP_KEY.png"
+          desktop="squashfs-root/io.github.Snapmaker.$SLIC3R_APP_KEY.desktop"
+          grep -Fx "Name=$SLIC3R_APP_NAME" "$desktop"
+          grep -Fx "Icon=$SLIC3R_APP_KEY" "$desktop"
+
+      - name: Upload Ubuntu AppImage
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/${{ env.APPIMAGE_NAME }}.AppImage
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+
+      - name: Upload profile validator for Ubuntu
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snapmaker_Orca_profile_validator_Linux_ubuntu_2404_${{ env.ver }}${{ env.AUX_SUFFIX }}
+          path: build/src/Release/Snapmaker_Orca_profile_validator

@@ -1,0 +1,160 @@
+name: Insiders Universal DMG
+
+on:
+  workflow_call:
+    inputs:
+      source-branch:
+        required: true
+        type: string
+      source-sha:
+        required: true
+        type: string
+      build-date:
+        required: true
+        type: string
+      app-variant:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      os:
+        required: true
+        type: string
+      arch:
+        required: true
+        type: string
+      cache-path:
+        required: true
+        type: string
+      cache-key:
+        required: true
+        type: string
+      deps-artifact:
+        required: true
+        type: string
+      force-build:
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_BRANCH: ${{ inputs.source-branch }}
+  SOURCE_SHA: ${{ inputs.source-sha }}
+  BUILD_DATE: ${{ inputs.build-date }}
+  SNAPMAKER_APP_VARIANT: ${{ inputs.app-variant }}
+  REVISION: ${{ inputs.revision }}
+  SLICE: mac-${{ inputs.app-variant }}-${{ inputs.source-sha }}-${{ github.run_attempt }}
+
+jobs:
+  compile:
+    # Two architecture builds used to share one hosted job's six-hour limit.
+    if: >-
+      github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' && inputs.arch == 'universal' &&
+      (inputs.os == 'macos-15-intel' || inputs.os == 'macos-15')
+    runs-on: ${{ inputs.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source-sha }}
+          submodules: recursive
+          lfs: true
+          persist-credentials: false
+      - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4
+        with:
+          cmakeVersion: "~3.28.0"
+      - uses: actions/cache/restore@v4
+        if: ${{ !inputs.force-build }}
+        with:
+          path: ${{ inputs.cache-path }}
+          key: ${{ inputs.cache-key }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v8
+        if: inputs.force-build
+        with:
+          name: ${{ inputs.deps-artifact }}
+      - name: Extract fresh dependencies
+        if: inputs.force-build
+        run: |
+          mkdir -p deps/build
+          (cd deps/build && cmake -E tar xf "$GITHUB_WORKSPACE/deps.tar.zst")
+          rm deps.tar.zst
+      - name: Prepare app display name and package names
+        run: |
+          python3 scripts/packaging/prepare_packages.py --github-env --branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" \
+            --date "$BUILD_DATE" --app-variant "$SNAPMAKER_APP_VARIANT" --revision "$REVISION" >> "$GITHUB_ENV"
+      - name: Build one architecture and validate its identity
+        env:
+          ARCH: ${{ matrix.arch }}
+          CMAKE_BUILD_PARALLEL_LEVEL: ${{ inputs.os == 'macos-15-intel' && '2' || '1' }}
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+          brew install libtool
+          df -h
+          bash build_release_macos.sh -snx -a "$ARCH" -t 10.15
+          python3 scripts/packaging/check_identity.py "build/$ARCH" --app-variant "$SNAPMAKER_APP_VARIANT"
+          # tar preserves executable bits and symlinks when transferring between runners.
+          tar -cf "$ARCH.tar" --exclude='*/dSYM' "build/$ARCH/app_identity.env" \
+            "build/$ARCH/src/common_func/AppIdentity.hpp" "build/$ARCH/Snapmaker_Orca"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SLICE }}-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.tar
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dSYM-${{ env.SLICE }}-${{ matrix.arch }}
+          path: build/${{ matrix.arch }}/Snapmaker_Orca/dSYM
+          retention-days: 7
+          if-no-files-found: warn
+
+  assemble:
+    needs: compile
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source-sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/packaging
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ env.SLICE }}-*
+          merge-multiple: true
+      - name: Merge and verify the two bundles
+        run: |
+          for arch in arm64 x86_64; do
+            tar -xf "$arch.tar"
+            rm "$arch.tar"
+          done
+          bash scripts/packaging/build_insiders_macos.sh --assemble
+          python3 scripts/packaging/prepare_packages.py --github-env --branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" \
+            --date "$BUILD_DATE" --app-variant "$SNAPMAKER_APP_VARIANT" --revision "$REVISION" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/universal/${{ env.MAC_DMG }}.dmg
+          if-no-files-found: error
+          archive: false
+          retention-days: 7
+      - name: Package the optional profile validator
+        working-directory: build/universal
+        run: |
+          if test -f Snapmaker_Orca/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator; then
+            mkdir validator
+            ditto Snapmaker_Orca/Snapmaker_Orca_profile_validator.app validator/Snapmaker_Orca_profile_validator.app
+            hdiutil create -volname "Snapmaker Orca Profile Validator" -srcfolder validator -format UDZO validator.dmg
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validator-${{ env.SLICE }}
+          path: build/universal/validator.dmg
+          retention-days: 7
+          if-no-files-found: ignore

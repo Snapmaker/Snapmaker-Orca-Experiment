@@ -1,0 +1,195 @@
+name: Experiment Pre-release
+run-name: Request ${{ inputs.branch }} revision ${{ inputs.revision }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Approved feature branch (feature_...)
+        required: true
+        type: string
+      source-sha:
+        description: Full tested commit at the tip of the feature branch
+        required: true
+        type: string
+      base-tag:
+        description: Stable Snapmaker/OrcaSlicer release tag matching version.inc (vX.Y.Z)
+        required: true
+        type: string
+      revision:
+        description: Positive revision for this feature and base version
+        required: true
+        type: string
+      notes:
+        description: English and Chinese trial notes with limitations, rollback and feedback links
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: experiment-release-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  policy:
+    permissions:
+      actions: read
+      contents: read
+    if: >-
+      github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' &&
+      vars.EXPERIMENT_CI_ENABLED == 'true' && github.ref_protected &&
+      github.ref == 'refs/heads/main' && !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require opt-in, protected branches and an existing review environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.branch }}
+          REVISION: ${{ inputs.revision }}
+          BASE_TAG: ${{ inputs.base-tag }}
+          EXPECTED_SHA: ${{ inputs.source-sha }}
+          ALLOWED: ${{ vars.NIGHTLY_PUBLISH_BRANCHES || '[]' }}
+        run: |
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$REVISION" =~ ^[1-9][0-9]*$ ]]
+          [[ "$BRANCH" =~ ^feature_[a-z0-9]+(-[a-z0-9]+)*$ ]]
+          jq -e --arg branch "$BRANCH" 'type == "array" and index($branch) != null' <<< "$ALLOWED" ||
+            { echo "::error::Publication disabled for this experiment"; exit 1; }
+          [[ "$BASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ && "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/Snapmaker/OrcaSlicer/releases/tags/$BASE_TAG" |
+            jq -e --arg tag "$BASE_TAG" '.tag_name == $tag and .draft == false and .prerelease == false'
+          for ref in main "$BRANCH"; do
+            gh api "repos/$GITHUB_REPOSITORY/rules/branches/$ref" |
+              jq -e 'any(.[]; .type == "pull_request" and .parameters.required_approving_review_count >= 1)' ||
+              { echo "::error::$ref must require PR review"; exit 1; }
+          done
+          gh api "repos/$GITHUB_REPOSITORY/environments/nightly-release" |
+            jq -e 'any(.protection_rules[]; .type == "required_reviewers" and
+              .prevent_self_review == true and (.reviewers | length) > 0)' ||
+            { echo "::error::Configure independent nightly-release reviewers"; exit 1; }
+
+  candidate:
+    needs: policy
+    uses: ./.github/workflows/experiment-build.yml
+    with:
+      source-branch: ${{ inputs.branch }}
+      expected-sha: ${{ inputs.source-sha }}
+      base-tag: ${{ inputs.base-tag }}
+      revision: ${{ inputs.revision }}
+
+  # Signing is a separate integration. The unsigned test builds cannot be promoted.
+  signatures:
+    needs: candidate
+    strategy:
+      matrix:
+        include:
+          - os: windows-2022
+            package: WIN_INSTALLER
+          - os: ${{ vars.NIGHTLY_MACOS_RUNNER == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+            package: MAC_DMG
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ fromJSON(needs.candidate.outputs.files)[matrix.package] }}
+          skip-decompress: true
+          merge-multiple: true
+          path: dist
+      - name: Require a trusted Windows installer signature
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem dist -File -Filter '*.exe')
+          if ($files.Count -ne 1 -or (Get-AuthenticodeSignature $files[0].FullName).Status -ne 'Valid') {
+            throw "Expected one signed Windows installer"
+          }
+      - name: Require a signed and notarized DMG
+        if: runner.os == 'macOS'
+        run: |
+          files=(dist/*.dmg)
+          [[ ${#files[@]} == 1 ]]
+          codesign --verify --strict "${files[0]}"
+          xcrun stapler validate "${files[0]}"
+
+  publish:
+    needs: [candidate, signatures]
+    environment: nightly-release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      SOURCE_BRANCH: ${{ inputs.branch }}
+      VARIANT: ${{ needs.candidate.outputs.variant }}
+      FILES: ${{ needs.candidate.outputs.files }}
+      BUILD_DATE: ${{ needs.candidate.outputs.date }}
+      REVISION: ${{ inputs.revision }}
+      SOURCE_SHA: ${{ needs.candidate.outputs.sha }}
+      VERSION: ${{ needs.candidate.outputs.version }}
+    steps:
+      - name: Confirm independent approval for this attempt and official base release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.source-sha }}
+          ALLOWED: ${{ vars.NIGHTLY_PUBLISH_BRANCHES || '[]' }}
+          IDS: ${{ needs.candidate.outputs.ids }}
+        run: |
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" == "$EXPECTED_SHA" ]]
+          jq -e --arg branch "$SOURCE_BRANCH" 'type == "array" and index($branch) != null' <<< "$ALLOWED"
+          test -n "$IDS"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[]; .state == "approved" and .user.type == "User" and
+              (.user.id | tostring) != env.GITHUB_ACTOR_ID and
+              any(.environments[]; .name == "nightly-release"))'
+          gh api "repos/Snapmaker/OrcaSlicer/releases/tags/v$VERSION" |
+            jq -e '.draft == false and .prerelease == false'
+      # Only main's verifier runs with write permission. Never execute candidate code here.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/packaging
+            .github/experiment
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.ids }}
+          skip-decompress: true
+          merge-multiple: true
+          path: dist
+      - name: Recompute the exact six checksums approved by QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST_DIGEST: ${{ needs.candidate.outputs.manifest-digest }}
+          DIGEST: ${{ needs.candidate.outputs.digest }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/version.inc?ref=$SOURCE_SHA" > version.inc
+          # Reservations include tags without a published release. Check again after QA.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/tags"
+          args=(--branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" --date "$BUILD_DATE" --revision "$REVISION")
+          python3 scripts/packaging/experiment_plan.py "${args[@]}" --base-tag "v$VERSION" --tags "$RUNNER_TEMP/tags"
+          actual=$(python3 scripts/packaging/prepare_packages.py dist "${args[@]}" --app-variant "$VARIANT")
+          [[ "$actual" == "$VERSION" && "$DIGEST" =~ ^[0-9a-f]{64}$ && "$MANIFEST_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          export ATTEMPT_START
+          ATTEMPT_START=$(gh api "$run/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
+          gh api --paginate --slurp "$run/artifacts?per_page=100" > artifacts.json
+          python3 scripts/packaging/experiment_artifacts.py receipt artifacts.json
+          echo "$DIGEST  dist/SHA256SUMS" | sha256sum -c -
+          echo "$MANIFEST_DIGEST  manifest.json" | sha256sum -c -
+      - name: Create a new tag and publish the approved files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          tag="v$VERSION-${SOURCE_BRANCH#feature_}.$REVISION"
+          printf '%s\n\nBase: v%s\nSource: %s at %s\nBuild: %s/%s/actions/runs/%s\n' \
+            "$NOTES" "$VERSION" "$SOURCE_BRANCH" "$SOURCE_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > notes.md
+          # Create only. A duplicate tag must fail rather than moving or reusing it.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$SOURCE_SHA"
+          gh release create "$tag" dist/* manifest.json --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --prerelease --latest=false --title "Snapmaker Orca Insiders $VARIANT $VERSION R$REVISION" --notes-file notes.md

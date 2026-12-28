@@ -3,10 +3,13 @@
 set -e
 set -o pipefail
 
-while getopts ":dpa:snt:xbc:1h" opt; do
+while getopts ":dmpa:snt:xbc:1h" opt; do
   case "${opt}" in
     d )
         export BUILD_TARGET="deps"
+        ;;
+    m )
+        export BUILD_TARGET="merge"
         ;;
     p )
         export PACK_DEPS="1"
@@ -39,6 +42,7 @@ while getopts ":dpa:snt:xbc:1h" opt; do
         ;;
     h ) echo "Usage: ./build_release_macos.sh [-d]"
         echo "   -d: Build deps only"
+        echo "   -m: Merge prebuilt arm64 and x86_64 bundles (requires -a universal)"
         echo "   -a: Set ARCHITECTURE (arm64 or x86_64 or universal)"
         echo "   -s: Build slicer only"
         echo "   -n: Nightly build"
@@ -506,11 +510,18 @@ case "${BUILD_TARGET}" in
     deps)
         build_deps
         ;;
+    merge)
+        if [ "$ARCH" != "universal" ]; then
+            echo "The merge-only target requires -a universal." >&2
+            exit 1
+        fi
+        cmp "$PROJECT_DIR/build/arm64/app_identity.env" "$PROJECT_DIR/build/x86_64/app_identity.env"
+        ;;
     slicer)
         build_slicer
         ;;
     *)
-        echo "Unknown target: $BUILD_TARGET. Available targets: deps, slicer, all."
+        echo "Unknown target: $BUILD_TARGET. Available targets: deps, slicer, merge, all."
         exit 1
         ;;
 esac

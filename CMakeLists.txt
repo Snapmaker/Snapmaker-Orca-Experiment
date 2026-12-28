@@ -80,6 +80,10 @@ if(NOT SNAPMAKER_APP_VARIANT STREQUAL "")
     endif()
     set(SLIC3R_APP_KEY "Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}")
     string(REPLACE "_" " " _variant_display "${SNAPMAKER_APP_VARIANT}")
+    # Keep packaging overrides out of the cache. An explicit -D takes precedence.
+    if(NOT DEFINED SLIC3R_APP_NAME_OVERRIDE AND DEFINED ENV{SLIC3R_APP_NAME_OVERRIDE})
+        set(SLIC3R_APP_NAME_OVERRIDE "$ENV{SLIC3R_APP_NAME_OVERRIDE}")
+    endif()
     if(DEFINED SLIC3R_APP_NAME_OVERRIDE AND NOT SLIC3R_APP_NAME_OVERRIDE STREQUAL "")
         if(NOT SLIC3R_APP_NAME_OVERRIDE MATCHES "^[A-Za-z0-9 _.-]+$")
             message(FATAL_ERROR

@@ -1,0 +1,259 @@
+name: Insiders build
+run-name: Insiders · ${{ inputs.source-branch || github.base_ref || github.ref_name }} · ${{ github.event_name }}
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_call:
+    inputs:
+      source-branch:
+        type: string
+        required: true
+      expected-sha:
+        type: string
+      revision:
+        type: string
+      base-tag:
+        type: string
+    outputs:
+      sha:
+        value: ${{ jobs.checks.outputs.sha }}
+      date:
+        value: ${{ jobs.checks.outputs.date }}
+      version:
+        value: ${{ jobs.checks.outputs.version }}
+      variant:
+        value: ${{ jobs.checks.outputs.variant }}
+      files:
+        value: ${{ jobs.checks.outputs.files }}
+      digest:
+        value: ${{ jobs.verify.outputs.digest }}
+      manifest-digest:
+        value: ${{ jobs.verify.outputs.manifest-digest }}
+      ids:
+        value: ${{ jobs.verify.outputs.ids }}
+  workflow_dispatch:
+    inputs:
+      temporary-variant:
+        description: 'Unregistered development branches only (e.g. Dev_Plugin)'
+        type: string
+      build-deps-only:
+        description: Build native dependencies only
+        type: boolean
+        default: false
+      force-build:
+        description: Bypass dependency caches
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: experiment-build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.source-branch }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    if: >-
+      github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' &&
+      (github.event_name == 'pull_request' ||
+       (github.ref_type == 'branch' && !github.event.deleted &&
+        (github.event_name == 'push' || github.ref != 'refs/heads/main' || inputs.source-branch != '')))
+    uses: ./.github/workflows/ci.yml
+    with:
+      source-branch: ${{ inputs.source-branch || '' }}
+      expected-sha: ${{ inputs.expected-sha || '' }}
+      temporary-variant: ${{ inputs.temporary-variant || '' }}
+      revision: ${{ inputs.revision || '' }}
+      base-tag: ${{ inputs.base-tag || '' }}
+
+  build_all:
+    needs: checks
+    if: vars.EXPERIMENT_CI_ENABLED == 'true' && needs.checks.outputs.variant != ''
+    name: Native
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: windows-2022
+          - os: ${{ vars.NIGHTLY_MACOS_RUNNER == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+            arch: universal
+    uses: ./.github/workflows/experiment-deps.yml
+    with:
+      os: ${{ matrix.os }}
+      arch: ${{ matrix.arch }}
+      source-branch: ${{ needs.checks.outputs.branch }}
+      source-sha: ${{ needs.checks.outputs.sha }}
+      build-date: ${{ needs.checks.outputs.date }}
+      app-variant: ${{ needs.checks.outputs.variant }}
+      revision: ${{ needs.checks.outputs.revision }}
+      build-deps-only: ${{ inputs.build-deps-only || false }}
+      force-build: ${{ (inputs.force-build || inputs.revision != '') && !inputs.build-deps-only || false }}
+
+  flatpak:
+    name: Flatpak
+    needs: checks
+    if: vars.EXPERIMENT_CI_ENABLED == 'true' && !inputs.build-deps-only && needs.checks.outputs.variant != ''
+    concurrency:
+      group: flatpak-${{ matrix.variant.arch }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.source-branch }}
+      cancel-in-progress: false
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      options: --privileged
+      volumes:
+        - /usr/local/lib/android:/usr/local/lib/android
+        - /usr/share/dotnet:/usr/share/dotnet
+        - /opt/ghc:/opt/ghc1
+        - /usr/local/share/boost:/usr/local/share/boost1
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - arch: x86_64
+            artifact: FLATPAK_X86_64
+            runner: ubuntu-24.04
+            jobs: 4
+          - arch: aarch64
+            artifact: FLATPAK_AARCH64
+            runner: ubuntu-24.04-arm
+            jobs: 2
+    runs-on: ${{ matrix.variant.runner }}
+    env:
+      APP_VARIANT: ${{ needs.checks.outputs.variant }}
+      # Passed into orca_deps / Snapmaker_Orca flatpak modules (see deps/CMakeLists.txt FLATPAK NPROC cap).
+      FLATPAK_BUILDER_N_JOBS: ${{ matrix.variant.jobs }}
+    steps:
+    - name: "Remove unneeded stuff to free disk space"
+      run:
+        rm -rf /usr/local/lib/android/* /usr/share/dotnet/* /opt/ghc1/* /usr/local/share/boost1/*
+    - uses: actions/checkout@v5
+      with:
+        ref: ${{ needs.checks.outputs.sha }}
+        submodules: recursive
+        persist-credentials: false
+    - name: "Stage connect bundle"
+      shell: bash
+      run: |
+        case "${{ matrix.variant.arch }}" in
+          x86_64) platform="linux-x64" ;;
+          aarch64) platform="linux-arm64" ;;
+          *) echo "Unsupported Flatpak architecture: ${{ matrix.variant.arch }}" >&2; exit 1 ;;
+        esac
+        python3 scripts/packaging/stage_connect_bundle.py \
+          --lock .github/connect-bundle.lock.json \
+          --platform "$platform" \
+          --resources-dir resources
+    - name: Generate the isolated Flatpak manifest
+      shell: bash
+      env:
+        FILES: ${{ needs.checks.outputs.files }}
+        TARGET: ${{ matrix.variant.artifact }}
+      run: |
+        python3 scripts/packaging/prepare_experiment_flatpak.py --app-variant "$APP_VARIANT"
+        python3 -c 'import json, os; print("BUNDLE=" + json.loads(os.environ["FILES"])[os.environ["TARGET"]])' >> "$GITHUB_ENV"
+    - uses: flathub-infra/flatpak-github-actions/flatpak-builder@933e9e8ca36e85046ebca8e211f0785c6becac40
+      with:
+        bundle: ${{ env.BUNDLE }}
+        manifest-path: scripts/flatpak/experiment.yml
+        repository-url: https://flathub.org/repo/flathub.flatpakrepo
+        repository-name: flathub
+        branch: master
+        cache: ${{ !inputs.force-build && inputs.revision == '' }}
+        restore-cache: ${{ !inputs.force-build && inputs.revision == '' }}
+        cache-key: insiders-${{ github.event_name }}-${{ matrix.variant.arch }}-${{ needs.checks.outputs.variant }}-${{ hashFiles('scripts/flatpak/experiment.yml') }}
+        arch: ${{ matrix.variant.arch }}
+        upload-artifact: false
+    - name: Verify exported Flatpak reference
+      shell: bash
+      env:
+        ARCH: ${{ matrix.variant.arch }}
+      run: |
+        ostree init --mode=archive-z2 --repo=verify-repo
+        flatpak build-import-bundle verify-repo "$BUNDLE"
+        ostree refs --repo=verify-repo | grep -Fx "app/io.github.Snapmaker.Snapmaker_Orca_${APP_VARIANT}/$ARCH/master"
+    - uses: actions/upload-artifact@v7
+      with:
+        path: ${{ env.BUNDLE }}
+        if-no-files-found: error
+        archive: false
+        retention-days: 7
+
+  verify:
+    name: Verify six application packages
+    needs: [checks, build_all, flatpak]
+    if: >-
+      !cancelled() && needs.checks.result == 'success' && !inputs.build-deps-only &&
+      (needs.build_all.result != 'skipped' || needs.flatpak.result != 'skipped')
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.sums.outputs.digest }}
+      manifest-digest: ${{ steps.sums.outputs.manifest-digest }}
+      ids: ${{ steps.select.outputs.ids }}
+    env:
+      SOURCE_BRANCH: ${{ needs.checks.outputs.branch }}
+      SOURCE_SHA: ${{ needs.checks.outputs.sha }}
+      BUILD_DATE: ${{ needs.checks.outputs.date }}
+      FILES: ${{ needs.checks.outputs.files }}
+      VERSION: ${{ needs.checks.outputs.version }}
+      VARIANT: ${{ needs.checks.outputs.variant }}
+      REVISION: ${{ needs.checks.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/packaging
+      - name: Select raw artifacts from this branch and attempt
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          export ATTEMPT_START
+          ATTEMPT_START=$(gh api "$run/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at)
+          echo "ATTEMPT_START=$ATTEMPT_START" >> "$GITHUB_ENV"
+          gh api --paginate --slurp "$run/artifacts?per_page=100" > artifacts.json
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/version.inc?ref=$SOURCE_SHA" > version.inc
+          python3 scripts/packaging/experiment_artifacts.py select artifacts.json >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.select.outputs.ids }}
+          merge-multiple: true
+          skip-decompress: true
+          path: dist
+      - id: sums
+        run: |
+          version=$(python3 scripts/packaging/prepare_packages.py dist --allow-partial \
+            --branch="$SOURCE_BRANCH" --sha "$SOURCE_SHA" --date "$BUILD_DATE" \
+            --app-variant "$VARIANT" --revision "$REVISION")
+          test "$version" = "$VERSION"
+          (cd dist && sha256sum -c SHA256SUMS)
+          python3 scripts/packaging/experiment_artifacts.py receipt artifacts.json
+          echo "digest=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "manifest-digest=$(sha256sum manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "count=$(wc -l < dist/SHA256SUMS)" >> "$GITHUB_OUTPUT"
+          {
+            echo "Source: $SOURCE_BRANCH at $SOURCE_SHA, $VARIANT R$REVISION"
+            echo '~~~'
+            cat dist/SHA256SUMS
+            sha256sum dist/SHA256SUMS manifest.json
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.sums.outputs.count == '6' && 'checksums' || 'checksums-partial' }}-${{ env.VARIANT }}-${{ github.run_attempt }}
+          path: |
+            dist/SHA256SUMS
+            manifest.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Require the complete set and successful producers
+        if: steps.sums.outputs.count != '6' || needs.build_all.result != 'success' || needs.flatpak.result != 'success'
+        run: |
+          echo "::error::Incomplete build. Checksums are for diagnosis only."
+          exit 1
