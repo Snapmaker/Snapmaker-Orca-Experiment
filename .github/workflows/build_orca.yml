@@ -24,6 +24,7 @@ on:
 
 jobs:
   build_orca:
+    if: github.repository == 'Snapmaker/OrcaSlicer'
     name: Build Snapmaker_Orca
     runs-on: ${{ inputs.os }}
     outputs:

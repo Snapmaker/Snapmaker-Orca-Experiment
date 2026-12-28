@@ -1,0 +1,6 @@
+{
+  "feature_plugin-mcp": "MCP_Plugin",
+  "feature_ai-assistant": "AI_Assistant",
+  "feature_mixed-nozzle": "Mixed_Nozzle",
+  "feature_community": "Community"
+}
