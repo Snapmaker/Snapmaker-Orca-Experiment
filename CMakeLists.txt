@@ -59,7 +59,8 @@ project(Snapmaker_Orca)
 include("version.inc")
 
 # Optional generic build variant suffix (e.g. "MCP_Plugin"). Empty = official Snapmaker Orca.
-# Also honors the SNAPMAKER_APP_VARIANT environment variable when not passed via -D.
+# Seeds the cache from ENV{SNAPMAKER_APP_VARIANT} on initial configure when -DSNAPMAKER_APP_VARIANT is not passed;
+# to switch an existing build directory, pass -DSNAPMAKER_APP_VARIANT=... or reconfigure from a clean cache.
 if(NOT DEFINED SNAPMAKER_APP_VARIANT AND DEFINED ENV{SNAPMAKER_APP_VARIANT})
     set(_default_app_variant "$ENV{SNAPMAKER_APP_VARIANT}")
 else()
