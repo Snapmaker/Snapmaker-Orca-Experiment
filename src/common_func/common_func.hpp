@@ -2,9 +2,8 @@
 #define _common_func_hppp_
 #include <iostream>
 
+#include "common_func/AppIdentity.hpp"
 
-#define SLIC3R_APP_NAME "Snapmaker Orca"
-#define SLIC3R_APP_KEY "Snapmaker_Orca"
 #define SLIC3R_VERSION "01.10.01.50"
 #define Snapmaker_VERSION "2.5.0"
 #define MIN_FIRM_VER "2.0.0"

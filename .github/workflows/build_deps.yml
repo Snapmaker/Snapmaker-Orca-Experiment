@@ -19,6 +19,10 @@ on:
       build-deps-only:
         required: false
         type: boolean
+      app-variant:
+        required: false
+        type: string
+        default: ''
 
 jobs:
   build_deps:
@@ -173,6 +177,7 @@ jobs:
       cache-path: ${{ inputs.cache-path }}
       os: ${{ inputs.os }}
       arch: ${{ inputs.arch }}
+      app-variant: ${{ inputs.app-variant || '' }}
     secrets: inherit
 
   upload_symbols:

@@ -318,24 +318,40 @@ if [[ ! -f "$REPO_DIR/version.inc" ]]; then
     exit 1
 fi
 
-APP_KEY="$(grep 'set(SLIC3R_APP_KEY' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
-if [[ -n "$VERSION_OVERRIDE" ]]; then
-    VER_PURE="$VERSION_OVERRIDE"
-else
-    VER_PURE="$(grep 'set(Snapmaker_VERSION' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
-fi
+load_app_identity_vars() {
+    APP_KEY="$(grep 'set(SLIC3R_APP_KEY' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+    APP_NAME="$(grep 'set(SLIC3R_APP_NAME' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+    APP_CMD="snapmaker-orca"
+    if [[ -f "${HOST_BUILD_DIR}/app_identity.env" ]]; then
+        # shellcheck disable=SC1091
+        source "${HOST_BUILD_DIR}/app_identity.env"
+        APP_KEY="${SLIC3R_APP_KEY:-$APP_KEY}"
+        APP_NAME="${SLIC3R_APP_NAME:-$APP_NAME}"
+        APP_CMD="${SLIC3R_APP_CMD:-$APP_CMD}"
+    elif [[ -n "${SNAPMAKER_APP_VARIANT:-}" ]]; then
+        APP_KEY="Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}"
+        APP_NAME="Snapmaker Orca ${SNAPMAKER_APP_VARIANT//_/ }"
+        local _variant_slug
+        _variant_slug="$(printf '%s' "${SNAPMAKER_APP_VARIANT}" | tr '[:upper:]_' '[:lower:]-')"
+        APP_CMD="snapmaker-orca-${_variant_slug}"
+    fi
+    if [[ -n "$VERSION_OVERRIDE" ]]; then
+        VER_PURE="$VERSION_OVERRIDE"
+    else
+        VER_PURE="$(grep 'set(Snapmaker_VERSION' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+    fi
+    VER="V${VER_PURE}"
+    APPIMAGE_NAME="${APP_KEY}_Linux_${VER}.AppImage"
+    FLATPAK_BUNDLE_NAME="${APP_KEY}-Linux-flatpak_${VER}_${ARCH}.flatpak"
+}
+
+load_app_identity_vars
 if [[ -z "$APP_KEY" || -z "$VER_PURE" ]]; then
     echo -e "${RED}Cannot parse SLIC3R_APP_KEY / Snapmaker_VERSION${NC}"
     exit 1
 fi
 
 OUTPUT_DIR="${OUTPUT_DIR:-$REPO_DIR}"
-
-VER="V${VER_PURE}"
-APP_CMD="snapmaker-orca"
-
-APPIMAGE_NAME="Snapmaker_Orca_Linux_${VER}.AppImage"
-FLATPAK_BUNDLE_NAME="Snapmaker_Orca-Linux-flatpak_${VER}_${ARCH}.flatpak"
 
 echo -e "${BLUE}Snapmaker_Orca — Linux packaging${NC}"
 echo -e "Repo:           ${GREEN}${REPO_DIR}${NC}"
@@ -392,6 +408,7 @@ pack_appimage() {
         [[ "$CLEAN_BUILD" == true ]] && BL_ARGS+=(-c)
         [[ -n "$JOBS" ]] && BL_ARGS+=(-j "$JOBS")
         "${BL_ARGS[@]}"
+        load_app_identity_vars
         echo ""
     fi
 
@@ -403,6 +420,7 @@ pack_appimage() {
         [[ "$CLEAN_BUILD" == true ]] && BL_ARGS+=(-c)
         [[ -n "$JOBS" ]] && BL_ARGS+=(-j "$JOBS")
         "${BL_ARGS[@]}"
+        load_app_identity_vars
         BIN_PATH="$(locate_host_binary || true)"
     fi
     if [[ -z "$BIN_PATH" ]]; then
@@ -492,6 +510,9 @@ EOF
 
     local ICON_SRC="resources/images/${APP_KEY}_192px.png"
     if [[ ! -f "$ICON_SRC" ]]; then
+        ICON_SRC="resources/images/Snapmaker_Orca_192px.png"
+    fi
+    if [[ ! -f "$ICON_SRC" ]]; then
         echo -e "${RED}Icon not found: $ICON_SRC${NC}"
         exit 1
     fi
@@ -501,13 +522,13 @@ EOF
     mv "${APP_CMD}" AppRun
     chmod +x AppRun
 
-    cp "resources/images/${APP_KEY}_192px.png" "${APP_KEY}.png"
+    cp "${REPO_DIR}/${ICON_SRC}" "${APP_KEY}.png"
     mkdir -p "usr/share/icons/hicolor/192x192/apps"
-    cp "resources/images/${APP_KEY}_192px.png" "usr/share/icons/hicolor/192x192/apps/${APP_KEY}.png"
+    cp "${REPO_DIR}/${ICON_SRC}" "usr/share/icons/hicolor/192x192/apps/${APP_KEY}.png"
 
     cat > "${APP_KEY}.desktop" <<EOF
 [Desktop Entry]
-Name=${APP_KEY}
+Name=${APP_NAME:-$APP_KEY}
 Exec=AppRun %F
 Icon=${APP_KEY}
 Type=Application
@@ -520,20 +541,19 @@ EOF
     APPIMAGE_RUNTIME_ABS="$(cd .. && pwd)/$(basename "$APPIMAGE_RUNTIME_CACHE")"
 
     echo -e "${BLUE}Running appimagetool ...${NC}"
-    local TOOL_ARGS=(--runtime-file "$APPIMAGE_RUNTIME_ABS" .)
+    rm -f "${APPIMAGE_NAME}"
+    local TOOL_ARGS=(--runtime-file "$APPIMAGE_RUNTIME_ABS" . "${APPIMAGE_NAME}")
     if [[ "$APPIMAGETOOL_USE_EXTRACT" == true ]]; then
         "$APPIMAGETOOL_ABS" --appimage-extract-and-run "${TOOL_ARGS[@]}"
     else
         "$APPIMAGETOOL_ABS" "${TOOL_ARGS[@]}"
     fi
 
-    local GENERATED="${APP_KEY}-${ARCH}.AppImage"
-    if [[ ! -f "$GENERATED" ]]; then
-        echo -e "${RED}appimagetool did not produce $GENERATED${NC}"
+    if [[ ! -f "${APPIMAGE_NAME}" ]]; then
+        echo -e "${RED}appimagetool did not produce ${APPIMAGE_NAME}${NC}"
         popd >/dev/null
         exit 1
     fi
-    mv -f "$GENERATED" "${APPIMAGE_NAME}"
     chmod +x "${APPIMAGE_NAME}"
     popd >/dev/null
 

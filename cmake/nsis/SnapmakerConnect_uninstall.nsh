@@ -4,14 +4,12 @@ Push $R0
 StrCpy $R0 40
 
 SnapmakerConnectUninstall_wait:
-  Delete "$INSTDIR\resources\snapmaker_connection_windows_x64.exe"
-  Delete "$INSTDIR\resources\snapmaker_connection_windows_arm64.exe"
-  Delete "$INSTDIR\resources\snapmaker_control_windows_x64.exe"
-  Delete "$INSTDIR\resources\snapmaker_control_windows_arm64.exe"
-  IfFileExists "$INSTDIR\resources\snapmaker_connection_windows_x64.exe" SnapmakerConnectUninstall_retry
-  IfFileExists "$INSTDIR\resources\snapmaker_connection_windows_arm64.exe" SnapmakerConnectUninstall_retry
-  IfFileExists "$INSTDIR\resources\snapmaker_control_windows_x64.exe" SnapmakerConnectUninstall_retry
-  IfFileExists "$INSTDIR\resources\snapmaker_control_windows_arm64.exe" SnapmakerConnectUninstall_retry
+@SNAPMAKER_LEGACY_CONNECTION_DELETE@
+  Delete "$INSTDIR\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_x64.exe"
+  Delete "$INSTDIR\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_arm64.exe"
+@SNAPMAKER_LEGACY_CONNECTION_CHECK@
+  IfFileExists "$INSTDIR\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_x64.exe" SnapmakerConnectUninstall_retry
+  IfFileExists "$INSTDIR\resources\@SNAPMAKER_CONTROL_CLI_PREFIX@_windows_arm64.exe" SnapmakerConnectUninstall_retry
   Goto SnapmakerConnectUninstall_done
 
 SnapmakerConnectUninstall_retry:
@@ -25,7 +23,7 @@ SnapmakerConnectUninstall_silent:
   SetErrorLevel 8
   Abort
 SnapmakerConnectUninstall_failed:
-  MessageBox MB_OK|MB_ICONSTOP "The Snapmaker Connect executable is still locked.$\nMake sure Snapmaker Orca is closed, check antivirus or indexing software, then run the uninstaller again."
+  MessageBox MB_OK|MB_ICONSTOP "The Snapmaker Connect executable is still locked.$\nMake sure @SLIC3R_APP_NAME@ is closed, check antivirus or indexing software, then run the uninstaller again."
   Abort
 
 SnapmakerConnectUninstall_done:

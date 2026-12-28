@@ -2511,6 +2511,7 @@ static wxMenu* generate_help_menu()
     //    [](wxCommandEvent&) {
     //        //TODO
     //    });
+#if !SNAPMAKER_DISABLE_APP_UPDATE_CHECK
     // Check New Version
     append_menu_item(
         helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
@@ -2519,6 +2520,7 @@ static wxMenu* generate_help_menu()
         }, "", nullptr, []() {
             return true;
         });
+#endif
 
     append_menu_item(
         helpMenu, wxID_ANY, _L("Check for Process Preset Updates"), _L("Check for Process Preset Updates"),

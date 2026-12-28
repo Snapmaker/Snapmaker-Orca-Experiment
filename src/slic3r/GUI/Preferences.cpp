@@ -1202,7 +1202,7 @@ wxWindow* PreferencesDialog::create_general_page()
         wxLANGUAGE_LITHUANIAN,
     };
 
-    auto translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_APP_KEY);
+    auto translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_I18N_DOMAIN);
     std::vector<const wxLanguageInfo *> language_infos;
     language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
     for (size_t i = 0; i < translations.GetCount(); ++i) {
@@ -1362,7 +1362,7 @@ wxWindow* PreferencesDialog::create_general_page()
         wxGetApp().app_config->set("save_preset_choise", "");
     });
 
-#ifdef _WIN32
+#if defined(_WIN32) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
     auto title_associate_file = create_item_title(_L("Associate files to Snapmaker Orca"), page, _L("Associate files to Snapmaker Orca"));
 
     // associate file
@@ -1378,7 +1378,7 @@ wxWindow* PreferencesDialog::create_general_page()
     auto associate_url_prusaslicer = create_item_link_association(page, L"prusaslicer", "Printables.com");
     auto associate_url_bambustudio = create_item_link_association(page, L"bambustudio", "Makerworld.com");
     auto associate_url_cura        = create_item_link_association(page, L"cura", "Thingiverse.com");
-#endif // _WIN32
+#endif // _WIN32 && !SNAPMAKER_IS_VARIANT_BUILD
 
     // auto title_modelmall = create_item_title(_L("Online Models"), page, _L("Online Models"));
     // auto item_backup = create_item_switch(_L("Backup switch"), page, _L("Backup switch"), "units");
@@ -1481,7 +1481,7 @@ wxWindow* PreferencesDialog::create_general_page()
     sizer_page->Add(item_enable_plugin, 0, wxTOP, FromDIP(3));
     sizer_page->Add(item_legacy_network_plugin, 0, wxTOP, FromDIP(3));
     */
-#ifdef _WIN32
+#if defined(_WIN32) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
     sizer_page->Add(title_associate_file, 0, wxTOP| wxEXPAND, FromDIP(20));
     sizer_page->Add(item_associate_3mf, 0, wxTOP, FromDIP(3));
     sizer_page->Add(item_associate_stl, 0, wxTOP, FromDIP(3));
@@ -1490,7 +1490,7 @@ wxWindow* PreferencesDialog::create_general_page()
     sizer_page->Add(associate_url_prusaslicer, 0, wxTOP, FromDIP(3));
     sizer_page->Add(associate_url_bambustudio, 0, wxTOP, FromDIP(3));
     sizer_page->Add(associate_url_cura, 0, wxTOP, FromDIP(3));
-#endif // _WIN32
+#endif // _WIN32 && !SNAPMAKER_IS_VARIANT_BUILD
     // auto item_title_modelmall = sizer_page->Add(title_modelmall, 0, wxTOP | wxEXPAND, FromDIP(20));
     // auto item_item_modelmall = sizer_page->Add(item_modelmall, 0, wxTOP, FromDIP(3));
     // auto update_modelmall = [this, item_title_modelmall, item_item_modelmall] (wxEvent & e) {

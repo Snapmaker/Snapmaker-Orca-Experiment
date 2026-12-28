@@ -12,6 +12,10 @@ on:
       build-deps-only:
         required: false
         type: boolean
+      app-variant:
+        required: false
+        type: string
+        default: ''
 
 jobs:
   check_cache: # determines if there is a cache and outputs variables used in caching process
@@ -56,4 +60,5 @@ jobs:
       os: ${{ inputs.os }}
       arch: ${{ inputs.arch }}
       build-deps-only: ${{ inputs.build-deps-only }}
+      app-variant: ${{ inputs.app-variant || '' }}
     secrets: inherit
