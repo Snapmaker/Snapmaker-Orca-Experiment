@@ -132,6 +132,9 @@ function build_deps() {
             echo "Building deps..."
             (
                 set -x
+                if [[ "$_ARCH" == arm64 && "$(uname -m)" == x86_64 ]]; then
+                    export OPENCV_CMAKE_HOOKS_DIR="${OPENCV_CMAKE_HOOKS_DIR:+${OPENCV_CMAKE_HOOKS_DIR}:}$PROJECT_DIR/cmake/opencv-macos"
+                fi
                 mkdir -p "$DEPS"
                 cd "$DEPS_BUILD_DIR"
                 if [ "1." != "$BUILD_ONLY". ]; then
