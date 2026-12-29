@@ -1,120 +1,158 @@
+# Snapmaker Orca Experiment
 
-<h1> <p "font-size:200px;"> Snapmaker Orca</p> </h1>
+**English** · [简体中文](./README.zh-CN.md)
 
-[![Build all](https://github.com/Snapmaker/OrcaSlicer/actions/workflows/build_all.yml/badge.svg?branch=main)](https://github.com/Snapmaker/OrcaSlicer/actions/workflows/build_all.yml)
-<br>Snapmaker Orca is an open source slicer for FDM printers based on OrcaSlicer.
- 
+**Try new [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) features before they reach the stable release and help shape how they work.**
 
+Pick an experiment and try it on a model you've printed before. Did you spend less time adjusting settings? Did the lettering come out sharper? Share side-by-side previews or photos of your prints and tell us what could still be better.
+
+You can also **contribute code** to improve an existing feature or build a new slicing tool with the community.
+
+**[Find an experimental build](#download)** · [Installation guide](#how-to-install) · [Explore plugins and MCP](https://github.com/Snapmaker/Snapmaker-Orca-Experiment/tree/feature_plugin-mcp) · [Build from source](#how-to-compile) · [Feedback and contributions](#feedback-and-contributions)
+
+# Features and branches
+
+**Snapmaker Orca Insiders** is the experimental edition of Snapmaker Orca. You can install it alongside the stable release. Each experiment ships separately, and its source code may be available before the first build. Choose a feature below to explore its branch or find its package identifier in the filename.
+
+| Experiment | Source branch | Package identifier |
+| --- | --- | --- |
+| **Plugins and MCP**<br>Install, run, and manage plugins locally. Connect an AI client that supports MCP and ask it, “Check my current layer height and infill density, then wait for my confirmation before slicing.” | [`feature_plugin-mcp`](https://github.com/Snapmaker/Snapmaker-Orca-Experiment/tree/feature_plugin-mcp) | `MCP_Plugin` |
+| **AI Assistant** (planned)<br>New to slicing and unsure which settings to adjust? Let the assistant tune print settings for your model. You can review and undo the changes. | `feature_ai-assistant` | `AI_Assistant` |
+| **Mixed nozzle sizes** (planned)<br>Use different nozzle sizes in one print and set layer height and line width independently for each extruder. For a sign, use a larger nozzle to print the base quickly and a smaller one for crisp lettering. | `feature_mixed-nozzle` | `Mixed_Nozzle` |
+| **Community contributions** (planned)<br>Submit a new feature in a pull request (PR) for others to try, or test a feature from another contributor and help improve it. | `feature_community` | `Community` |
+
+The `main` branch tracks [upstream Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer/tree/main) and maintains the shared packaging tools. Insiders builds come from individual experiment branches.
 
 # Download
 
-### Stable Release
-📥 **[Download the Latest Stable Release](https://github.com/Snapmaker/OrcaSlicer/releases/latest)**  
-Visit our GitHub Releases page for the latest stable version of Snapmaker Slicer, recommended for most users.
+### Experimental builds
+
+Insiders and Nightly test builds are currently available only through GitHub Actions. A branch may have source code available before its first downloadable build.
+
+📦 **[Insiders build](https://github.com/Snapmaker/Snapmaker-Orca-Experiment/actions/workflows/experiment-build.yml)** · **[Experiment Nightly](https://github.com/Snapmaker/Snapmaker-Orca-Experiment/actions/workflows/nightly-scheduler.yml)**
+
+1. Sign in to GitHub and open a successful run that produced packages for the feature you want to try.
+2. Under **Artifacts**, download the package for your feature and platform within **7 days**. Look for `MCP_Plugin` for plugins and MCP. A package marked `CI_Build` is a separate test build.
+3. To verify your download, get the latest complete `checksums-<variant>-<attempt>` artifact for the same run and feature. Use the attempt number from the most recent successful **Verify six application packages** job.
+4. Compare the package's SHA-256 hash with its entry in `SHA256SUMS`.
+
+**Re-run failed jobs** can reuse packages from earlier attempts. For example, if the Windows package for `MCP_Plugin` was built on attempt 1 and all six packages passed verification on attempt 2, use `checksums-MCP_Plugin-2` for Windows too. Artifacts starting with `checksums-partial-` are for diagnostics only.
+
+In `Snapmaker_Orca_Insiders_Windows_x64_V2.5.0_MCP_Plugin_R1.exe`, `R1` is the revision for that feature and base version. If packages share a filename, check `manifest.json` in the checksum artifact for the source commit (`source_sha`) and the artifact ID under `files`.
+
+### Pre-releases (planned)
+
+Once code signing and macOS notarization are in place, we plan to publish approved experimental builds as **pre-releases** on [GitHub Releases](https://github.com/Snapmaker/Snapmaker-Orca-Experiment/releases).
+
+### Stable release
+
+📥 **[Download the latest stable version of Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer/releases/latest)**
 
 # How to install
-**Windows**: 
-1.  Download the installer for your preferred version from the [releases page](https://github.com/Snapmaker/OrcaSlicer/releases).
-    - *For convenience there is also a portable build available.*
-    - *If you have troubles to run the build, you might need to install following runtimes:*
-      - [MicrosoftEdgeWebView2RuntimeInstallerX64](https://github.com/SoftFever/OrcaSlicer/releases/download/v1.0.10-sf2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe)
-          - [Details of this runtime](https://aka.ms/webview2)
-          - [Alternative Download Link Hosted by Microsoft](https://go.microsoft.com/fwlink/p/?LinkId=2124703)
-      - [vcredist2019_x64](https://github.com/SoftFever/OrcaSlicer/releases/download/v1.0.10-sf2/vcredist2019_x64.exe)
-          -  [Alternative Download Link Hosted by Microsoft](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-          -  This file may already be available on your computer if you've installed visual studio.  Check the following location: `%VCINSTALLDIR%Redist\MSVC\v142`
 
-**Mac**:
-1. Download the DMG for your computer: `arm64` version for Apple Silicon and `x86_64` for Intel CPU.  
-2. Drag Snapmaker_Orca.app to Application folder. 
-3. *If you want to run a build from a PR, you also need to follow the instructions below:*  
-    <details quarantine>
-    - Option 1 (You only need to do this once. After that the app can be opened normally.):
-      - Step 1: Hold _cmd_ and right click the app, from the context menu choose **Open**.
-      - Step 2: A warning window will pop up, click _Open_  
-      
-    - Option 2:  
-      Execute this command in terminal: `xattr -dr com.apple.quarantine /Applications/Snapmaker_Orca.app`
-      ```console
-          softfever@mac:~$ xattr -dr com.apple.quarantine /Applications/Snapmaker_Orca.app
-      ```
-    - Option 3:  
-        - Step 1: open the app, a warning window will pop up  
-            ![image](./SoftFever_doc/mac_cant_open.png)  
-        - Step 2: in `System Settings` -> `Privacy & Security`, click `Open Anyway`:  
-            ![image](./SoftFever_doc/mac_security_setting.png)  
-    </details>
-    
-**Linux (Ubuntu)**:
- 1. If you run into trouble executing it, try this command in the terminal:  
-    `chmod +x /path_to_appimage/Snapmaker_Orca_Linux.AppImage`
-    
+Insiders builds can run alongside the stable version. Each feature has its own settings directory. On first launch, Insiders may copy compatible settings and user presets from the stable version. Later changes stay separate.
+
+### Windows (x64)
+
+1. Download the `.exe` installer or the `portable` ZIP.
+2. Run the installer and follow the prompts. For the portable version, extract the entire ZIP and open the launcher in the `Snapmaker_Orca` folder. For example, the MCP launcher is `snapmaker-orca-mcp-plugin.exe`.
+
+### macOS (Apple silicon and Intel)
+
+1. Open the `Mac_universal` DMG and drag the **Snapmaker Orca Insiders** app for your feature into **Applications**.
+2. Open the app from **Applications**. Test builds are unsigned. If macOS blocks the app, verify the source and build before allowing it in **System Settings → Privacy & Security**.
+
+### Linux
+
+- **AppImage** (Ubuntu 24.04, x86_64) — Make the downloaded file executable and run it.
+- **Flatpak** (x86_64 or aarch64) — Choose the bundle for your CPU and install it with Flatpak. Open the app from your application menu.
+
+Run the commands for your package, replacing the example filename with the file you downloaded.
+
+```bash
+# AppImage
+chmod +x ./Insiders.AppImage
+./Insiders.AppImage
+```
+
+```bash
+# Flatpak
+flatpak install --user ./Insiders.flatpak
+```
+
 # How to compile
-- Windows 64-bit  
-  - Tools needed: Visual Studio 2019, Cmake, git, git-lfs, Strawberry Perl.
-      - You will require cmake version 3.14 or later, which is available [on their website](https://cmake.org/download/).
-      - Strawberry Perl is [available on their GitHub repository](https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/).
-  - Run `build_release.bat` in `x64 Native Tools Command Prompt for VS 2019`
-  - Note: Don't forget to run `git lfs pull` after cloning the repository to download tools on Windows
 
-- Mac 64-bit  
-  - Tools needed: Xcode, Cmake, git, gettext, libtool, automake, autoconf, texinfo
-      - You can install most of them by running `brew install cmake gettext libtool automake autoconf texinfo`
-  - run `build_release_macos.sh`
-  - To build and debug in Xcode:
-      - run `Xcode.app`
-      - open ``build_`arch`/Snapmaker_Orca.Xcodeproj``
-      - menu bar: Product => Scheme => Snapmaker_Orca
-      - menu bar: Product => Scheme => Edit Scheme...
-          - Run => Info tab => Build Configuration: `RelWithDebInfo`
-          - Run => Options tab => Document Versions: uncheck `Allow debugging when browsing versions`
-      - menu bar: Product => Run
+Start from the feature branch you want to build. For example, to work on plugins and MCP, run the following commands with Git LFS installed.
 
-- Ubuntu 
-  - Dependencies **Will be auto-installed with the shell script**: `libmspack-dev libgstreamerd-3-dev libsecret-1-dev libwebkit2gtk-4.0-dev libosmesa6-dev libssl-dev libcurl4-openssl-dev eglexternalplatform-dev libudev-dev libdbus-1-dev extra-cmake-modules libgtk2.0-dev libglew-dev libudev-dev libdbus-1-dev cmake git texinfo`
-  - run 'sudo ./BuildLinux.sh -u'
-  - run './BuildLinux.sh -dsir'
-
-
-# Note: 
-If you're running Klipper, it's recommended to add the following configuration to your `printer.cfg` file.
-```
-# Enable object exclusion
-[exclude_object]
-
-# Enable arcs support
-[gcode_arcs]
-resolution: 0.1
+```bash
+git clone --branch feature_plugin-mcp https://github.com/Snapmaker/Snapmaker-Orca-Experiment.git
+cd Snapmaker-Orca-Experiment
+git submodule update --init --recursive
+git lfs pull
 ```
 
+Run the commands for your platform from the repository root. Replace `MCP_Plugin` with the package identifier for your branch. Make sure `python` is available on Windows or `python3` on macOS and Linux.
 
-## Some background
-Snapmaker Orca is originally forked from Snapmaker_Orca.
+- **First build** — After cloning or when project dependencies change, build the dependencies and the application together. This step builds the bundled Python 3.12.13 runtime required by `feature_plugin-mcp`.
+- **Incremental build** — When only the application code has changed, reuse the existing dependencies.
 
-Snapmaker_Orca is originally forked from Bambu Studio, it was previously known as BambuStudio-SoftFever.
-Bambu Studio is forked from [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) by Prusa Research, which is from [Slic3r](https://github.com/Slic3r/Slic3r) by Alessandro Ranellucci and the RepRap community. 
-Orca Slicer incorporates a lot of features from SuperSlicer by @supermerill
-Orca Slicer's logo is designed by community member Justin Levine(@freejstnalxndr)  
+### Windows (Developer PowerShell for Visual Studio 2022)
 
+**First build**
 
-# License
-Snapmaker Orca is licensed under the GNU Affero General Public License, version 3. Snapmaker_Orca is based on Orca Slicer by SoftFever
+```powershell
+$env:SNAPMAKER_APP_VARIANT = "MCP_Plugin"
+.\build_release_vs2022.bat
+```
 
-Orca Slicer is licensed under the GNU Affero General Public License, version 3. Orca Slicer is based on Bambu Studio by BambuLab.
+**Incremental build**
 
-Bambu Studio is licensed under the GNU Affero General Public License, version 3. Bambu Studio is based on PrusaSlicer by PrusaResearch.
+```powershell
+$env:SNAPMAKER_APP_VARIANT = "MCP_Plugin"
+.\build_release_vs2022.bat slicer
+```
 
-PrusaSlicer is licensed under the GNU Affero General Public License, version 3. PrusaSlicer is owned by Prusa Research. PrusaSlicer is originally based on Slic3r by Alessandro Ranellucci.
+### macOS (Xcode and Ninja)
 
-Slic3r is licensed under the GNU Affero General Public License, version 3. Slic3r was created by Alessandro Ranellucci with the help of many other contributors.
+**First build**
 
-The GNU Affero General Public License, version 3 ensures that if you use any part of this software in any way (even behind a web server), your software must be released under the same license.
+```bash
+SNAPMAKER_APP_VARIANT=MCP_Plugin bash build_release_macos.sh -x
+```
 
-Orca Slicer includes a pressure advance calibration pattern test adapted from Andrew Ellis' generator, which is licensed under GNU General Public License, version 3. Ellis' generator is itself adapted from a generator developed by Sineos for Marlin, which is licensed under GNU General Public License, version 3.
+**Incremental build**
 
-The Bambu networking plugin is based on non-free libraries from BambuLab. It is optional to the Orca Slicer and provides extended functionalities for Bambulab printer users.
+```bash
+SNAPMAKER_APP_VARIANT=MCP_Plugin bash build_release_macos.sh -sx
+```
 
-# Feedback & Contribution
-We greatly value feedback and contributions from our users. Your feedback will help us to further develop Snapmaker Orca for our community.
-- To submit a bug or feature request, file an issue in GitHub Issues or email us at support@snapmaker.com.
-- To contribute some code, make sure you have read and followed our guidelines for contributing.
+### Linux (Ubuntu)
+
+**First build** — Run `-u` separately to install system packages with `sudo`. Then use `-dsi` to build the project dependencies, compile the application, and create the AppImage.
+
+```bash
+./build_linux.sh -u
+SNAPMAKER_APP_VARIANT=MCP_Plugin ./build_linux.sh -dsi
+```
+
+**Incremental build** — The `-r` flag skips the memory and disk space checks. Use `-si` to keep those checks enabled.
+
+```bash
+SNAPMAKER_APP_VARIANT=MCP_Plugin ./build_linux.sh -isr
+```
+
+See the [Insiders build guide (in Chinese)](./docs/experiment-variant-ci-guide.md) for packaging and release instructions. The universal DMG helper requires a branch with the Insiders packaging scripts.
+
+# Feedback and contributions
+
+Share your results and feature suggestions in [Snapmaker Orca Discussions](https://github.com/Snapmaker/OrcaSlicer/discussions). For help using the slicer, ask in the [OrcaSlicer Discord](https://discord.gg/P4VE9UY9gJ).
+
+To help others reproduce your results, include the experiment branch, commit or Actions run link, printer model, nozzle size, and settings you changed. Side-by-side slicing previews or photos of your prints help show the difference.
+
+To contribute code, open a [pull request in this repository](https://github.com/Snapmaker/Snapmaker-Orca-Experiment/pulls).
+
+# License and credits
+
+Snapmaker Orca builds on OrcaSlicer, Bambu Studio, PrusaSlicer, and Slic3r, and incorporates features from SuperSlicer. It is licensed under the [GNU AGPL v3](./LICENSE.txt).
+
+Justin Levine (@freejstnalxndr) designed the OrcaSlicer logo. The pressure advance calibration pattern test adapts Andrew Ellis’s GPL v3 generator, based on work by Sineos for Marlin. The optional Bambu networking plugin uses proprietary Bambu Lab libraries.
