@@ -153,7 +153,7 @@ elseif(APPLE)
     set(_python_ldflags "${_python_arch_flags} -Wl,-headerpad_max_install_names")
 
     if(IS_CROSS_COMPILE)
-        set(_python_build_tgt --build=${_python_build_arch}-apple-darwin --host=${_python_host_arch}-apple-darwin)
+        set(_python_build_tgt "--build=${_python_build_arch}-apple-darwin --host=${_python_host_arch}-apple-darwin")
         set(_python_build_arch_flags "-arch ${_python_build_arch_flag} -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}${_python_sysroot_flags}")
         set(_python_build_ldflags "${_python_build_arch_flags}")
         set(_python_build_python_dir "<SOURCE_DIR>/build-python-host")

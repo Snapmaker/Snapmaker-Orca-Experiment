@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+class wxImage;
 class wxWindow;
 
 namespace Slic3r { namespace GUI { namespace Mcp {
@@ -21,7 +22,7 @@ bool capture_window_png(wxWindow* win, int max_dim, CapturedScreenshot& out, std
 
 bool capture_window_image(wxWindow* win, int max_dim, wxImage& out_img, std::string& error_out);
 
-bool encode_image_jpeg(const class wxImage& img, std::string& out_jpeg, int quality = 85);
+bool encode_image_jpeg(const wxImage& img, std::string& out_jpeg, int quality = 85);
 
 #ifdef _WIN32
 bool capture_window_win32(wxWindow* win, wxImage& out, std::string& err);
