@@ -31,6 +31,9 @@ on:
         type: boolean
       build-deps-only:
         type: boolean
+      macos-runner:
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -76,7 +79,7 @@ jobs:
   build_deps:
     needs: check_cache
     name: Prepare dependencies
-    runs-on: ${{ inputs.os }}
+    runs-on: ${{ inputs.macos-runner || inputs.os }}
     outputs:
       deps-artifact: ${{ steps.pack.outputs.name }}
     steps:
@@ -133,7 +136,7 @@ jobs:
           .\build_release_vs2022.bat deps
 
       - name: Free disk space mac
-        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS' && inputs.macos-runner == ''
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo xcode-select -s /Applications/Xcode.app
@@ -159,17 +162,23 @@ jobs:
       - name: Build on Mac ${{ inputs.arch }}
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
         working-directory: ${{ github.workspace }}
+        env:
+          OPENCV_CMAKE_HOOKS_DIR: ${{ github.workspace }}/.github/opencv-macos
         run: |
             brew install automake texinfo libtool
-            brew list
-            # unlink, not uninstall: brewed curl loads libzstd via opt/zstd, which uninstall deletes
-            brew unlink zstd
+            if [ "$RUNNER_ENVIRONMENT" = "github-hosted" ]; then
+              brew list
+              # unlink, not uninstall: brewed curl loads libzstd via opt/zstd, which uninstall deletes
+              brew unlink zstd
+            fi
             ./build_release_macos.sh -dx -a universal -t 10.15 -1
             for arch in arm64 x86_64; do
                 (cd "${{ github.workspace }}/deps/build/${arch}" && \
                 find . -mindepth 1 -maxdepth 1 ! -name 'OrcaSlicer_dep' -exec rm -rf {} +)
             done
-            brew link zstd
+            if [ "$RUNNER_ENVIRONMENT" = "github-hosted" ]; then
+              brew link zstd
+            fi
 
       - name: Install Ubuntu build dependencies
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
@@ -247,6 +256,7 @@ jobs:
       revision: ${{ inputs.revision }}
       os: ${{ inputs.os }}
       arch: ${{ inputs.arch }}
+      macos-runner: ${{ inputs.macos-runner || '' }}
       force-build: ${{ inputs.force-build }}
       cache-key: ${{ needs.check_cache.outputs.cache-key }}
       cache-path: ${{ needs.check_cache.outputs.cache-path }}

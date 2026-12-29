@@ -39,6 +39,9 @@ on:
       force-build:
         required: true
         type: boolean
+      macos-runner:
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -59,7 +62,7 @@ jobs:
     if: >-
       github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' && inputs.arch == 'universal' &&
       (inputs.os == 'macos-15-intel' || inputs.os == 'macos-15')
-    runs-on: ${{ inputs.os }}
+    runs-on: ${{ inputs.macos-runner || inputs.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -100,9 +103,11 @@ jobs:
           ARCH: ${{ matrix.arch }}
           CMAKE_BUILD_PARALLEL_LEVEL: ${{ inputs.os == 'macos-15-intel' && '2' || '1' }}
         run: |
-          sudo xcode-select -s /Applications/Xcode.app
-          xcodebuild -version
-          brew install libtool
+          if [ "$RUNNER_ENVIRONMENT" = "github-hosted" ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+            xcodebuild -version
+            brew install libtool
+          fi
           df -h
           bash build_release_macos.sh -snx -a "$ARCH" -t 10.15
           python3 scripts/packaging/check_identity.py "build/$ARCH" --app-variant "$SNAPMAKER_APP_VARIANT"
@@ -125,7 +130,7 @@ jobs:
 
   assemble:
     needs: compile
-    runs-on: ${{ inputs.os }}
+    runs-on: ${{ inputs.macos-runner || inputs.os }}
     steps:
       - uses: actions/checkout@v5
         with:
