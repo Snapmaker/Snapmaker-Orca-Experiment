@@ -16,6 +16,8 @@ on:
         type: string
       base-tag:
         type: string
+      macos-runner:
+        type: string
     outputs:
       sha:
         value: ${{ jobs.checks.outputs.sha }}
@@ -46,6 +48,9 @@ on:
         description: Bypass dependency caches
         type: boolean
         default: false
+      macos-runner:
+        description: 'Optional self-hosted runner label for macOS (e.g. orca-probe-523)'
+        type: string
 
 permissions:
   actions: read
@@ -86,6 +91,7 @@ jobs:
     with:
       os: ${{ matrix.os }}
       arch: ${{ matrix.arch }}
+      macos-runner: ${{ startsWith(matrix.os, 'macos-') && inputs.macos-runner || '' }}
       source-branch: ${{ needs.checks.outputs.branch }}
       source-sha: ${{ needs.checks.outputs.sha }}
       plan-attempt: ${{ needs.checks.outputs.plan-attempt }}
