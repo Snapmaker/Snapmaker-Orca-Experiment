@@ -1,142 +1,137 @@
-# Experiment 分支独立应用变体与 CI 出包指南（面向开发者 & AI Agent）
+# Snapmaker Orca Insiders 实验分支打包指南
 
-> **给 AI Agent 的核心规则 / Rule for AI Agents**
->
-> 在 `Snapmaker/Snapmaker-Orca-Experiment` 的任意实验分支上需要打出**独立包名、独立配置目录、不与正式版互相覆盖**的安装包时：
-> - **禁止**修改 `version.inc`、`src/common_func/common_func.hpp`、`src/libslic3r/libslic3r.h` 或 `CMakeLists.txt` 来硬编码分支专属名称。
-> - **唯一正确做法**：触发 CI 时传入 `app-variant` 参数，或本地构建时设置环境变量 / CMake 参数 `SNAPMAKER_APP_VARIANT`。
+在 `Snapmaker/Snapmaker-Orca-Experiment` 使用 [Insiders build](../.github/workflows/experiment-build.yml) 打包。主仓 `Snapmaker/OrcaSlicer` 专用的 `Build all` 在实验仓保持禁用。实验构建不使用主仓签名凭据或 SnapLog 密钥。
 
----
+## 一、在实验分支出包
 
-## 一、`app-variant` 命名规范
-
-- **字符白名单**：严格只允许 `^[A-Za-z0-9_-]+$`（英文字母、数字、下划线、连字符）。
-- **严禁字符**：`&`、空格、`/`、`\`、`<`、`>`、`"`、`'`（CMake 和 CI 入口均会直接报错拦截）。
-  - 原因：`&` 会破坏 macOS `Info.plist` / `launchd.plist` XML、被 Win32/wxWidgets/NSIS 当作菜单助记符吞掉、并在 shell/cmd 脚本中截断命令。
-
-| 分支示例 | 推荐 `app-variant` | 自动派生的 `SLIC3R_APP_KEY` | 自动派生的 `SLIC3R_APP_NAME` | macOS `CFBundleIdentifier` |
-| --- | --- | --- | --- | --- |
-| `release_2.5.0` / `main`（正式版） | *(留空 `""`)* | `Snapmaker_Orca` | `Snapmaker Orca` | `com.snapmaker.snapmaker-orca` |
-| `feature_plugin-mcp` | `MCP_Plugin` | `Snapmaker_Orca_MCP_Plugin` | `Snapmaker Orca MCP Plugin` | `com.snapmaker.snapmaker-orca-mcp-plugin` |
-| `feature_auto-support` | `Auto_Support` | `Snapmaker_Orca_Auto_Support` | `Snapmaker Orca Auto Support` | `com.snapmaker.snapmaker-orca-auto-support` |
-
----
-
-## 二、传入 `app-variant` 后系统会自动完成什么
-
-只要传入非空的 `app-variant`，所有平台均自动启用以下能力（**无需任何分支代码修改**）：
-
-1. **单一真相源生成**：CMake 根据 `version.inc` + `SNAPMAKER_APP_VARIANT` 通过 `configure_file` 生成 `build/src/common_func/AppIdentity.hpp` 和 `build/app_identity.env`。
-2. **独立配置目录与缓存隔离**：
-   - Windows：`%APPDATA%\Snapmaker_Orca_<variant>\`、`%LOCALAPPDATA%\Snapmaker_Orca_<variant>\`（Sentry / Crashpad 数据库同样隔离）
-   - macOS：`~/Library/Application Support/Snapmaker_Orca_<variant>/`
-   - Linux：`${XDG_CONFIG_HOME:-~/.config}/Snapmaker_Orca_<variant>/`
-   - 依赖缓存复用：CI 的 `deps` 缓存 key **不包含** `app-variant`，所有变体分支共享同一份依赖缓存。
-3. **首次启动自动单向迁移正式版用户预设**：
-   - 仅当目标 `<NEW_KEY>.conf` 与 `.migrated_from_snapmaker_orca` 标记均不存在，且非 `--datadir` / 便携 `data_dir/` 模式时执行一次。
-   - **只读**复制同级 `Snapmaker_Orca/user/`（含 `default/{machine,filament,process,filament/base}` 及已登录 `user/<uid>/`），并复制清洗后的 `.conf`（损坏时回退 `.conf.bak`、剥离 Windows 尾部 `# MD5 checksum`、清除 `app.slicer_uuid` 与 `app.last_backup_path`）。
-   - **不复制** `system/`、`ota/`、`log/`、`hms/`、`web/`、`python/`、`snapmaker_control/`、`mcp/`、`orca_plugins/`。
-   - 绝不修改正式版目录，完成后写入 `.migrated_from_snapmaker_orca` 标记确保幂等。
-4. **翻译、网络头与更新弹窗**：
-   - 多语言固定使用 `SLIC3R_I18N_DOMAIN="Snapmaker_Orca"`，不改 `.mo` 文件名。
-   - 全局 HTTP 请求头（`User-Agent` / `X-BBL-Client-Name`）固定保持 `SLIC3R_HTTP_CLIENT_NAME="Snapmaker Orca"`，确保在线预设同步与云端接口兼容。
-   - 变体构建默认开启 `SNAPMAKER_DISABLE_APP_UPDATE_CHECK=1`：跳过启动自动版本检查并隐藏菜单 `Check for Update`（保留系统预设同步）。
-5. **三平台安装包并存与卸载防误删**：
-   - Windows NSIS：独立安装目录、独立注册表卸载键、独立桌面快捷方式、独立主程序名（`snapmaker-orca-<slug>.exe`）与独立 Connect CLI 子进程名（`snapmaker_control_<slug>_windows_*.exe`，宏隔离仅在变体构建生效，正式版零影响），实现与正式版的双向独立安装/卸载/双开；卸载勾选「删除个人数据」只删 `%APPDATA%\<NEW_KEY>` 与 `%LOCALAPPDATA%\<NEW_KEY>`，且不抢占/移除 `snapmaker-orca://` URL 协议。
-   - macOS：独立 `.app` 名、独立 `CFBundleIdentifier`、独立 `UninstallWatcher`（`<NAME> Monitor` 与 launchd label），拖删实验版 `.app` 绝不误删正式版数据。
-   - Linux AppImage：自动产出 `<KEY>_Linux_*.AppImage`，缺失专属图标时自动回退到 `resources/images/Snapmaker_Orca_192px.png`。
-
----
-
-## 三、构建前开发者自查清单（面向其他实验分支）
-
-在基于 `Snapmaker/Snapmaker-Orca-Experiment` 的任意新分支触发本地打包或 CI 出包前，请逐项确认：
-
-### 1. 基线与命名
-- [ ] 已合入通用变体隔离基线（包含 `src/common_func/AppIdentity.hpp.in`、`src/libslic3r/LegacyConfigMigration.{hpp,cpp}`、以及 `.github/workflows/build_all.yml` 的 `app-variant` 透传）。
-- [ ] 未手动修改 `version.inc`、`src/common_func/common_func.hpp`、`src/libslic3r/libslic3r.h` 或 `CMakeLists.txt` 硬编码分支专属名称。
-- [ ] 已选定唯一且满足 `^[A-Za-z0-9_-]+$` 的 `app-variant`（不含 `&`、空格或路径分隔符，且不与其他并发实验分支重名）。
-
-### 2. 新增功能并存与防劫持自查
-- [ ] 本地数据、缓存、配置与日志路径均基于 `data_dir()` / `SLIC3R_APP_KEY`，禁止硬编码 `Snapmaker_Orca`。
-- [ ] 新增子进程、后台服务、本地监听端口、锁文件或命名管道不得与正式版冲突；涉及差异化默认值时，必须用 `#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD` 宏隔离以保证正式版零影响。
-- [ ] 新增文件关联、URL 协议（如 `snapmaker-orca://`）、桌面快捷方式、AppStream 元数据（`.desktop` / `.metainfo.xml`）或卸载清理逻辑，在变体构建下不得抢占正式版关联、不得误删正式版目录或终止正式版进程。
-- [ ] 若新增不应从正式版继承的配置项（实例 ID、监听端口、文件/协议关联开关等），确认已在 `src/libslic3r/LegacyConfigMigration.cpp` 中剥离。
-
-### 3. 提交与 CI 出包前
-- [ ] 确认工作区干净，未误提交构建期自动更新的文件（如 `resources/web/flutter_web/`）或本地临时配置。
-- [ ] 目标分支已推送到 `Snapmaker/Snapmaker-Orca-Experiment`；若 `build_all.yml`（ID `457420480`）当前处于禁用状态，按下方「enable → 带 `-f app-variant=<变体>` 触发 → 立即 disable」流程执行。
-- [ ] 首次出包后，确认三端产物命名（`<KEY>_Windows_*`、`<KEY>_Mac_universal_*`、`<KEY>_Linux_*`）正确，并与正式版验证可双开运行、独立卸载互不影响。
-
----
-
-## 四、通过 GitHub Actions 出包（CI）
-
-### 方式 1：GitHub 网页触发
-打开 `Actions` → `Build all` → `Run workflow`：
-1. **Branch**：选择你的功能分支（例如 `feature_plugin-mcp`）。
-2. **`app-variant`**：填写你的变体后缀（例如 `MCP_Plugin`；留空则出正式版包）。
-3. 点击 `Run workflow`。
-
-### 方式 2：使用 `gh` CLI 触发（AI Agent 推荐）
+1. 在实验仓 `main` 的 [branches.json](../.github/experiment/branches.json) 登记分支与变体名，例如 `"feature_plugin-mcp": "MCP_Plugin"`。定时构建与预发布都使用这份登记表。
+2. 将实验仓 `main` 的登记表、工作流、打包脚本和应用隔离改动同步到目标分支。
+3. 将仓库变量 `EXPERIMENT_CI_ENABLED` 设为 `true` 后才会完整打包。未开启时，Push 和 PR 仍会运行快速检查。
+4. 在 **Actions → Insiders build → Run workflow** 选择 `feature_plugin-mcp`，留空 `temporary-variant`。也可以使用 GitHub CLI。
 
 ```bash
-# 直接触发（当 build_all.yml 处于启用状态时）
-gh workflow run build_all.yml \
+gh workflow run experiment-build.yml \
   --repo Snapmaker/Snapmaker-Orca-Experiment \
-  --ref <你的分支名> \
-  -f app-variant=<变体后缀>
+  --ref feature_plugin-mcp
 ```
 
-示例（`feature_plugin-mcp` 分支）：
+| 场景 | 操作或构建来源 |
+| --- | --- |
+| 已登记的功能分支 | 推送时构建该提交。PR 的目标是功能分支时，构建 PR 的合并结果。 |
+| 临时分支 | 手动选择如 `tmp_main-nightly` 的分支，填写独立的 `temporary-variant`，例如 `Dev_Plugin`。 |
+| 只构建原生依赖 | 勾选 `build-deps-only`，跳过应用和 Flatpak 打包。 |
+| 重新构建 | 勾选 `force-build`，绕过依赖和 Flatpak 缓存。 |
+
+`main` 和标签不能直接作为实验包的源码分支。`feature_` 开头的分支必须先登记，临时名称不能占用已登记的应用身份。依赖缓存按来源、分支、运行环境、架构和构建文件区分。
+
+## 二、Nightly、包名与修订号
+
+[Experiment Nightly](../.github/workflows/nightly-scheduler.yml) 由受保护的 `main` 每天北京时间 04:17 调度，也可以手动运行。将仓库变量 `NIGHTLY_BRANCHES` 设为 JSON 数组，例如 `["feature_plugin-mcp"]`。最多选择三个已登记的实验分支，另可加入 `feature_community`。留空或设为 `[]` 即跳过打包。
+
+Nightly 只上传测试产物，不创建标签或 Release。下列六个文件展示了 `MCP_Plugin` 在 2.5.0 首次预发布前的包名。
+
+```text
+Snapmaker_Orca_Insiders_Windows_x64_V2.5.0_MCP_Plugin_R1.exe
+Snapmaker_Orca_Insiders_Windows_x64_portable_V2.5.0_MCP_Plugin_R1.zip
+Snapmaker_Orca_Insiders_Mac_universal_V2.5.0_MCP_Plugin_R1.dmg
+Snapmaker_Orca_Insiders_Linux_ubuntu_2404_x86_64_V2.5.0_MCP_Plugin_R1.AppImage
+Snapmaker_Orca_Insiders_Linux_flatpak_x86_64_V2.5.0_MCP_Plugin_R1.flatpak
+Snapmaker_Orca_Insiders_Linux_flatpak_aarch64_V2.5.0_MCP_Plugin_R1.flatpak
+```
+
+**每个分支、每个基础版本独立从 R1 开始。** CI 和 Nightly 只预览下一个修订号。预发布创建 `v2.5.0-plugin-mcp.1` 后，同一分支的 2.5.0 下一次使用 R2。其他分支和新基础版本分别计数。已经创建的标签即使发布失败也会占号。
+
+成功构建会同时提供 `SHA256SUMS` 和 `manifest.json`。测试包和 macOS 架构中间包保留 7 天。同名文件用运行链接和清单中的提交 SHA 区分。
+
+CI 和 Nightly 部分失败时，选择 **Re-run failed jobs**。工作流会复用本次运行中锁定源码后已成功上传的包，重建的平台按原文件名覆盖，并重新校验六个包。产物过期或缺失时，选择 **Re-run all jobs** 重新锁定源码并完整构建。Nightly 此时会重新读取分支最新提交。预发布失败后仍需重新发起审批和构建。
+
+## 三、在本地构建
+
+在仓库根目录运行。相同变体的 CI 包和本地包使用相同的数据目录。需要独立调试时选用新的变体名。
+
+### macOS 通用 DMG
+
+准备干净的工作区，选好 Xcode，安装 CMake 3.28、Ninja、Python 3.11+、Git LFS、gettext、automake、texinfo 和 libtool。在已登记的功能分支运行以下命令。
 
 ```bash
-gh workflow run build_all.yml \
-  --repo Snapmaker/Snapmaker-Orca-Experiment \
-  --ref feature_plugin-mcp \
-  -f app-variant=MCP_Plugin
+git fetch --tags origin
+git submodule update --init --recursive
+git lfs pull
+bash scripts/packaging/build_insiders_macos.sh
 ```
 
-> **提示**：如果仓库当前为避免每日定时构建而把 `build_all.yml`（ID `457420480`）设为 `disabled_manually`，可以按以下安全流程触发一次并立即恢复禁用：
->
-> ```bash
-> gh workflow enable 457420480 --repo Snapmaker/Snapmaker-Orca-Experiment
-> gh workflow run build_all.yml \
->   --repo Snapmaker/Snapmaker-Orca-Experiment \
->   --ref <你的分支名> \
->   -f app-variant=<变体后缀>
-> sleep 5
-> gh workflow disable 457420480 --repo Snapmaker/Snapmaker-Orca-Experiment
-> ```
+临时分支使用 `bash scripts/packaging/build_insiders_macos.sh Dev_Plugin`。内存紧张时设置 `CMAKE_BUILD_PARALLEL_LEVEL=1`。脚本从本地标签计算修订号，分别编译 arm64 和 x86_64，合并后在 `build/universal/` 生成未签名 DMG。整个过程无需注册 runner，也不会上传产物。
 
----
+CI 默认使用 `macos-15-intel`，可将 `NIGHTLY_MACOS_RUNNER` 设为 `macos-15` 以使用 Apple Silicon。两个架构分别编译后合并。不建议将个人 Mac 接入公开仓库的 runner 池。自建环境宜使用专用、可重置的机器，只运行可信任务，隔离公开 PR 和签名密钥。
 
-## 五、本地构建独立变体包
+### Windows 与 Linux
 
-所有平台构建脚本均直接读取环境变量 `SNAPMAKER_APP_VARIANT`，不需要改任何代码：
+已有依赖时，可直接用平台脚本验证应用身份。以下命令在本地复现实验包的显示名，CI 另行统一下载文件名。Windows 示例在新的 PowerShell 会话中运行，关闭会话即可清除两个环境变量。
 
-### Windows（PowerShell）
 ```powershell
 $env:SNAPMAKER_APP_VARIANT = "MCP_Plugin"
+$env:SLIC3R_APP_NAME_OVERRIDE = "Snapmaker Orca Insiders MCP Plugin"
 .\build_release_vs2022.bat slicer
-```
-如需同时生成安装包：
-```powershell
-cd build
-cpack -G NSIS
+# 需要安装包时运行
+Set-Location build
+$version = (Select-String '^SNAPMAKER_VERSION="(.+)"' .\app_identity.env).Matches[0].Groups[1].Value
+cpack -G NSIS -D "CPACK_NSIS_DISPLAY_NAME=$env:SLIC3R_APP_NAME_OVERRIDE" -D "CPACK_NSIS_PACKAGE_NAME=$env:SLIC3R_APP_NAME_OVERRIDE V$version"
 ```
 
-### macOS
 ```bash
-SNAPMAKER_APP_VARIANT=MCP_Plugin ./build_release_macos.sh -s -n -x -a universal -t 10.15 -1
+SNAPMAKER_APP_VARIANT=MCP_Plugin SLIC3R_APP_NAME_OVERRIDE="Snapmaker Orca Insiders MCP Plugin" ./build_linux.sh -isr
 ```
 
-### Linux
-```bash
-SNAPMAKER_APP_VARIANT=MCP_Plugin ./build_linux.sh -isr
-```
+## 四、预发布
 
-### 可选进阶 CMake 覆写参数
-- `-DSLIC3R_APP_NAME_OVERRIDE="Snapmaker Orca Custom Name"`：自定义窗口与 `.app` 展示名（仍不允许 `& < > " '`）。
-- `-DSLIC3R_HTTP_CLIENT_NAME="Snapmaker Orca"`：覆盖 `User-Agent` / `X-BBL-Client-Name`（默认保持 `"Snapmaker Orca"`）。
-- `-DSNAPMAKER_DISABLE_APP_UPDATE_CHECK=0`：若确需在变体构建里调试软件升级弹窗，可显式设为 `0`。
+**当前工作流只验签，尚未接入独立签名和公证。** 请将 `NIGHTLY_PUBLISH_BRANCHES` 保持未设置，未签名包无法通过发布检查。
+
+完成签名和公证接入后，按以下步骤发布。
+
+1. 要求 `main` 和目标分支的 PR 经过审批。将 `nightly-release` 环境限制为仅允许 `main` 部署，指定独立审核人并禁止自审。
+2. 将目标分支加入 `NIGHTLY_PUBLISH_BRANCHES`，格式与 `NIGHTLY_BRANCHES` 相同。仅在受保护的 `main` 手动运行 [Experiment Pre-release](../.github/workflows/pre-release.yml)。
+3. 填写 `branch`、经评审的分支最新完整提交 `source-sha`、与 `version.inc` 一致的主仓正式发布标签 `base-tag`（如 `v2.5.0`）、`revision`（如 `1`，不带 `R`）和中英文 `notes`，注明试用限制、回退方法和反馈入口。
+4. 审核人核对六个下载包、签名与公证、安装并存、预设隔离和回退结果。审批后，工作流复核产物 ID、哈希和修订号，再创建新标签并发布 Pre-release。
+
+## 五、应用身份与数据隔离
+
+实验打包使用 `Snapmaker Orca Insiders <特性名>` 作为应用显示名，将变体名中的下划线替换为空格。Windows 快捷方式和已安装应用、macOS 的 `.app`、Linux 桌面入口和 Flatpak 应用详情都使用该名称。应用显示名不带版本号和修订号。
+
+打包时通过 `SLIC3R_APP_NAME_OVERRIDE` 设置显示名。只指定 `SNAPMAKER_APP_VARIANT` 的本地构建仍沿用原名，例如 `Snapmaker Orca MCP Plugin`。配置目录、预设迁移、命令和应用 ID 沿用原变体标识。修改已有变体名会创建独立安装和数据目录。
+
+- 登记的功能分支名需符合 `^feature_[a-z0-9]+(?:-[a-z0-9]+)*$`。登记名和临时变体名需符合 `^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$`，忽略大小写后仍须唯一。
+- 本地 CMake 通过 `SNAPMAKER_APP_VARIANT` 指定变体，支持 `^[A-Za-z0-9_-]+$`，不要使用空格、`&` 或路径分隔符。切换现有构建目录的变体时显式传入 `-DSNAPMAKER_APP_VARIANT=...` 或使用干净的构建目录。
+- 禁止在 `version.inc`、`src/common_func/common_func.hpp`、`src/libslic3r/libslic3r.h` 或 `CMakeLists.txt` 中硬编码分支名称。CMake 生成 `src/common_func/AppIdentity.hpp` 和 `app_identity.env`，路径相对于构建目录。
+
+| 变体 | `SLIC3R_APP_KEY` | 应用名 | macOS `CFBundleIdentifier` |
+| --- | --- | --- | --- |
+| 空（正式版） | `Snapmaker_Orca` | Snapmaker Orca | `com.snapmaker.snapmaker-orca` |
+| `MCP_Plugin` | `Snapmaker_Orca_MCP_Plugin` | Snapmaker Orca Insiders MCP Plugin | `com.snapmaker.snapmaker-orca-mcp-plugin` |
+
+### 配置与预设
+
+原生安装的默认目录如下，Flatpak 另受沙箱目录限制。
+
+- Windows 使用 `%APPDATA%\Snapmaker_Orca_<variant>\` 和 `%LOCALAPPDATA%\Snapmaker_Orca_<variant>\`，包括隔离的 Sentry / Crashpad 数据。
+- macOS 使用 `~/Library/Application Support/Snapmaker_Orca_<variant>/`。
+- Linux 使用 `${XDG_CONFIG_HOME:-~/.config}/Snapmaker_Orca_<variant>/`。
+
+首次启动时，目标 `<NEW_KEY>.conf` 和 `.migrated_from_snapmaker_orca` 均不存在才会尝试单向迁移。自定义 `--datadir` 和便携 `data_dir/` 模式跳过迁移。
+
+迁移只读同级正式版目录，复制 `Snapmaker_Orca/user/` 下的默认及已登录用户预设和清洗后的配置。配置损坏时回退到 `.conf.bak`，去除 Windows 尾部校验注释、`app.slicer_uuid`、`app.last_backup_path` 等实例相关字段。迁移完成后写入标记。`system/`、`ota/`、`log/`、`hms/`、`web/`、`python/`、`snapmaker_control/`、`mcp/`、`orca_plugins/` 均不复制。
+
+翻译沿用 `SLIC3R_I18N_DOMAIN="Snapmaker_Orca"` 和原有 `.mo` 文件。`User-Agent` 与 `X-BBL-Client-Name` 默认沿用 `SLIC3R_HTTP_CLIENT_NAME="Snapmaker Orca"`。变体默认设置 `SNAPMAKER_DISABLE_APP_UPDATE_CHECK=1`，跳过启动更新检查并隐藏更新菜单，保留系统预设同步。
+
+### 新功能并存检查
+
+- [ ] 数据、缓存、配置与日志路径基于 `data_dir()` 或 `SLIC3R_APP_KEY`。在 `src/libslic3r/LegacyConfigMigration.cpp` 中过滤不应继承的实例 ID、端口及协议关联设置。
+- [ ] 子进程、后台服务、监听端口、锁文件和命名管道与正式版互不冲突。差异化默认值用 `SNAPMAKER_IS_VARIANT_BUILD` 隔离。
+- [ ] Windows 检查 NSIS 安装目录、卸载键、快捷方式、启动器和 Connect CLI 名称。卸载只清理本变体数据，保留正式版进程和 `snapmaker-orca://` 协议。
+- [ ] macOS 检查 `.app`、Bundle ID、`UninstallWatcher` 的 `<NAME> Monitor` 和 launchd label，移除实验版时保留正式版数据。
+- [ ] Linux 检查 AppImage 图标及桌面入口，Flatpak 检查应用 ID、命令、`.desktop` 与 `.metainfo.xml`。与正式版并行启动并验证独立卸载。
+
+### 本地调试可选的 CMake 参数
+
+- `-DSLIC3R_APP_NAME_OVERRIDE="Snapmaker Orca Custom Name"` 自定义窗口与 `.app` 展示名，允许 `^[A-Za-z0-9 _.-]+$`。
+- `-DSLIC3R_HTTP_CLIENT_NAME="Snapmaker Orca"` 覆盖 HTTP 客户端名称。
+- `-DSNAPMAKER_DISABLE_APP_UPDATE_CHECK=0` 用于调试升级弹窗。

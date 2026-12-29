@@ -207,9 +207,6 @@ std::string NetworkAgent::get_libpath_in_current_directory(std::string library_n
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", GetModuleFileNameW return error, can not Load Library for %1%") % library_name;
         return lib_path;
     }
-    int size_needed = ::WideCharToMultiByte(0, 0, file_name, wcslen(file_name), nullptr, 0, nullptr, nullptr);
-    std::string file_name_string(size_needed, 0);
-    ::WideCharToMultiByte(0, 0, file_name, wcslen(file_name), file_name_string.data(), size_needed, nullptr, nullptr);
 
     lib_path = (boost::filesystem::path(file_name).parent_path() / (library_name + ".dll")).string();
 #else

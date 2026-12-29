@@ -17,7 +17,7 @@
 !endif
 
 SnapmakerOrcaPre_check_loop:
-  nsExec::Exec 'cmd.exe /c tasklist /FI "IMAGENAME eq @SLIC3R_APP_CMD@.exe" 2>nul | find /i "@SLIC3R_APP_CMD@.exe" >nul'
+  nsExec::Exec 'cmd.exe /c tasklist /FO CSV /NH /FI "IMAGENAME eq @SLIC3R_APP_CMD@.exe" 2>nul | find /i "@SLIC3R_APP_CMD@.exe" >nul'
   Pop $0
   IntCmp $0 0 SnapmakerOrcaPre_in_use @SNAPMAKER_PRE_LEGACY_NEXT_LABEL@ @SNAPMAKER_PRE_LEGACY_NEXT_LABEL@
 @SNAPMAKER_PRE_LEGACY_APP_CHECK@

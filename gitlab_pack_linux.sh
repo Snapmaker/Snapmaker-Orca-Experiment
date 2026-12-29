@@ -300,22 +300,35 @@ if [[ ! -f "$REPO_DIR/version.inc" ]]; then
     exit 1
 fi
 
-APP_KEY="$(grep 'set(SLIC3R_APP_KEY' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
-APP_NAME="$(grep 'set(SLIC3R_APP_NAME' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
-APP_CMD="snapmaker-orca"
-if [[ -f "$BUILD_DIR/app_identity.env" ]]; then
-    # shellcheck disable=SC1091
-    source "$BUILD_DIR/app_identity.env"
-    APP_KEY="${SLIC3R_APP_KEY:-$APP_KEY}"
-    APP_NAME="${SLIC3R_APP_NAME:-$APP_NAME}"
-    APP_CMD="${SLIC3R_APP_CMD:-$APP_CMD}"
-elif [[ -n "${SNAPMAKER_APP_VARIANT:-}" ]]; then
-    APP_KEY="Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}"
-    APP_NAME="Snapmaker Orca ${SNAPMAKER_APP_VARIANT//_/ }"
-    _variant_slug="$(printf '%s' "${SNAPMAKER_APP_VARIANT}" | tr '[:upper:]_' '[:lower:]-')"
-    APP_CMD="snapmaker-orca-${_variant_slug}"
+NAME_SUFFIX=""
+if [[ -n "$ARTIFACT_LABEL" ]]; then
+    NAME_SUFFIX="_${ARTIFACT_LABEL}"
 fi
-VER_PURE="$(grep 'set(Snapmaker_VERSION' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+
+load_app_identity_vars() {
+    APP_KEY="$(grep 'set(SLIC3R_APP_KEY' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+    APP_NAME="$(grep 'set(SLIC3R_APP_NAME' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+    APP_CMD="snapmaker-orca"
+    if [[ -f "${HOST_BUILD_DIR}/app_identity.env" ]]; then
+        # shellcheck disable=SC1091
+        source "${HOST_BUILD_DIR}/app_identity.env"
+        APP_KEY="${SLIC3R_APP_KEY:-$APP_KEY}"
+        APP_NAME="${SLIC3R_APP_NAME:-$APP_NAME}"
+        APP_CMD="${SLIC3R_APP_CMD:-$APP_CMD}"
+    elif [[ -n "${SNAPMAKER_APP_VARIANT:-}" ]]; then
+        APP_KEY="Snapmaker_Orca_${SNAPMAKER_APP_VARIANT}"
+        APP_NAME="Snapmaker Orca ${SNAPMAKER_APP_VARIANT//_/ }"
+        local _variant_slug
+        _variant_slug="$(printf '%s' "${SNAPMAKER_APP_VARIANT}" | tr '[:upper:]_' '[:lower:]-')"
+        APP_CMD="snapmaker-orca-${_variant_slug}"
+    fi
+    VER_PURE="$(grep 'set(Snapmaker_VERSION' "$REPO_DIR/version.inc" | cut -d '"' -f2)"
+    VER="V${VER_PURE}"
+    APPIMAGE_NAME="${APP_KEY}_Linux_${VER}${NAME_SUFFIX}.AppImage"
+    FLATPAK_BUNDLE_NAME="${APP_KEY}-Linux-flatpak_${VER}${NAME_SUFFIX}_${ARCH}.flatpak"
+}
+
+load_app_identity_vars
 if [[ -z "$APP_KEY" || -z "$VER_PURE" ]]; then
     echo -e "${RED}Cannot parse SLIC3R_APP_KEY / Snapmaker_VERSION${NC}"
     exit 1
@@ -327,15 +340,6 @@ if [[ "$ARTIFACT_LABEL" == *"/"* || "$ARTIFACT_LABEL" == *"\\"* ]]; then
 fi
 
 OUTPUT_DIR="${OUTPUT_DIR:-$REPO_DIR}"
-
-NAME_SUFFIX=""
-if [[ -n "$ARTIFACT_LABEL" ]]; then
-    NAME_SUFFIX="_${ARTIFACT_LABEL}"
-fi
-VER="V${VER_PURE}"
-
-APPIMAGE_NAME="${APP_KEY}_Linux_${VER}${NAME_SUFFIX}.AppImage"
-FLATPAK_BUNDLE_NAME="${APP_KEY}-Linux-flatpak_${VER}${NAME_SUFFIX}_${ARCH}.flatpak"
 
 echo -e "${BLUE}Snapmaker_Orca — Linux packaging${NC}"
 echo -e "Repo:           ${GREEN}${REPO_DIR}${NC}"
@@ -395,6 +399,7 @@ pack_appimage() {
         [[ "$CLEAN_BUILD" == true ]] && BL_ARGS+=(-c)
         [[ -n "$JOBS" ]] && BL_ARGS+=(-j "$JOBS")
         "${BL_ARGS[@]}"
+        load_app_identity_vars
         echo ""
     fi
 
@@ -406,6 +411,7 @@ pack_appimage() {
         [[ "$CLEAN_BUILD" == true ]] && BL_ARGS+=(-c)
         [[ -n "$JOBS" ]] && BL_ARGS+=(-j "$JOBS")
         "${BL_ARGS[@]}"
+        load_app_identity_vars
         BIN_PATH="$(locate_host_binary || true)"
     fi
     if [[ -z "$BIN_PATH" ]]; then

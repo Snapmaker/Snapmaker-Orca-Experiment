@@ -342,6 +342,13 @@ if [ -L "$RESOURCES_LINK" ]; then
     cp -R "$RESOURCES_TARGET" "$RESOURCES_LINK"
 fi
 
+# The CLI helper app is staged with resources but belongs in Contents/Helpers.
+if [ -d "$FINAL_APP/Contents/Resources/SnapmakerControl.app" ]; then
+    mkdir -p "$FINAL_APP/Contents/Helpers"
+    rm -rf "$FINAL_APP/Contents/Helpers/SnapmakerControl.app"
+    mv "$FINAL_APP/Contents/Resources/SnapmakerControl.app" "$FINAL_APP/Contents/Helpers/SnapmakerControl.app"
+fi
+
 # Verify dependencies
 echo
 echo "Final dependencies:"
@@ -418,7 +425,6 @@ if [ -f "$APP_MACOS_DIR/Snapmaker Orca Monitor" ]; then
     echo "  - Signing: Snapmaker Orca Monitor"
     codesign_item "$APP_MACOS_DIR/Snapmaker Orca Monitor"
 fi
-
 # 2.3.1 Sign bundled SharedSupport Mach-O binaries (Python runtime and uv)
 APP_SHARED_SUPPORT_DIR="$FINAL_APP/Contents/SharedSupport"
 if [ -d "$APP_SHARED_SUPPORT_DIR" ]; then
@@ -447,6 +453,8 @@ if [ -d "$APP_SHARED_SUPPORT_DIR" ]; then
     done < <(find "$APP_SHARED_SUPPORT_DIR" -type f -perm -111 -print0)
     echo "  - Signed ${shared_macho_count} Mach-O binaries in Contents/SharedSupport"
 fi
+# The CLI helper app in Contents/Helpers is signed by the CLI team. Do not re-sign it:
+# the non-recursive app signature below seals it without overwriting its signature or entitlements.
 
 # 2.4 Sign the whole app bundle (apply entitlements)
 echo "2.4 Signing the app bundle (applying entitlements)..."
@@ -457,6 +465,11 @@ codesign_item --entitlements "$ENTITLEMENTS" "$FINAL_APP"
 echo "2.5 Verifying signature and entitlements..."
 echo "  Checking signature..."
 codesign -vvv "$FINAL_APP" 2>&1 | grep -E "valid on disk|Authority|TeamIdentifier|adhoc" | head -5
+if codesign --verify --deep --strict "$FINAL_APP" >/dev/null 2>&1; then
+    echo "  Deep signature verification passed"
+else
+    echo "Warning: deep signature verification failed"
+fi
 echo ""
 echo "  Checking entitlements..."
 if codesign -d --entitlements - "$FINAL_APP" 2>&1 | grep -q "com.apple.security.cs.disable-library-validation"; then

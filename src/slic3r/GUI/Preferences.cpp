@@ -821,7 +821,6 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxWindow *pa
         if (param == "mcp_enabled") {
             wxGetApp().apply_mcp_settings();
         }
-
 #ifdef __WXMSW__
         if (param == "associate_3mf") {
              bool pbool = app_config->get("associate_3mf") == "true" ? true : false;
@@ -1445,7 +1444,6 @@ wxWindow* PreferencesDialog::create_general_page()
     auto item_develop_mode  = create_item_checkbox(_L("Develop mode"), page, _L("Develop mode"), 50, "developer_mode");
     auto item_skip_ams_blacklist_check  = create_item_checkbox(_L("Skip AMS blacklist check"), page, _L("Skip AMS blacklist check"), 50, "skip_ams_blacklist_check");
     auto item_keep_painting  = create_item_checkbox(_L("(Experimental) Keep painted feature after mesh change"), page, _L("Attempt to keep painted features (color/seam/support/fuzzy etc.) after changing the object mesh (such as cut/reload from disk/simplify/fix etc.)\nHighly experimental! Slow and may create artifact."), 50, "keep_painting");
-
     auto title_mcp        = create_item_title(_L("AI / MCP Server"), page, _L("Localhost Model Context Protocol server for AI assistants"));
     auto item_mcp_enabled = create_item_checkbox(_L("Enable local MCP server"), page,
         _L("Allow local AI assistants to inspect and control Snapmaker Orca over localhost HTTP / stdio"), 50, "mcp_enabled");
@@ -1619,7 +1617,6 @@ wxWindow* PreferencesDialog::create_general_page()
     sizer_page->Add(item_develop_mode, 0, wxTOP, FromDIP(3));
     sizer_page->Add(item_skip_ams_blacklist_check, 0, wxTOP, FromDIP(3));
     sizer_page->Add(item_keep_painting, 0, wxTOP, FromDIP(3));
-
     sizer_page->Add(title_mcp, 0, wxTOP | wxEXPAND, FromDIP(20));
     sizer_page->Add(item_mcp_enabled, 0, wxTOP, FromDIP(3));
     sizer_page->Add(item_mcp_port, 0, wxTOP, FromDIP(3));

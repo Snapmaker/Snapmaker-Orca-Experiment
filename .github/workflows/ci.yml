@@ -1,0 +1,148 @@
+name: Experiment checks
+
+on:
+  workflow_call:
+    inputs:
+      source-branch:
+        type: string
+      expected-sha:
+        type: string
+      temporary-variant:
+        type: string
+      revision:
+        type: string
+      base-tag:
+        type: string
+    outputs:
+      branch:
+        value: ${{ jobs.checks.outputs.branch }}
+      sha:
+        value: ${{ jobs.checks.outputs.sha }}
+      plan-attempt:
+        value: ${{ jobs.checks.outputs.plan-attempt }}
+      date:
+        value: ${{ jobs.checks.outputs.date }}
+      variant:
+        value: ${{ jobs.checks.outputs.variant }}
+      revision:
+        value: ${{ jobs.checks.outputs.revision }}
+      version:
+        value: ${{ jobs.checks.outputs.version }}
+      files:
+        value: ${{ jobs.checks.outputs.files }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.repository == 'Snapmaker/Snapmaker-Orca-Experiment'
+    name: Packaging, widgets, CMake and watcher tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      branch: ${{ steps.source.outputs.branch }}
+      sha: ${{ steps.source.outputs.sha }}
+      plan-attempt: ${{ steps.source.outputs.plan-attempt }}
+      date: ${{ steps.source.outputs.date }}
+      variant: ${{ steps.plan.outputs.variant }}
+      revision: ${{ steps.plan.outputs.revision }}
+      version: ${{ steps.plan.outputs.version }}
+      files: ${{ steps.plan.outputs.files }}
+    steps:
+      - name: Pin source once (PR merge commit, push, or protected main dispatch)
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULED_BRANCH: ${{ inputs.source-branch }}
+          EXPECTED_SHA: ${{ inputs.expected-sha }}
+          TARGET: ${{ github.base_ref || github.ref_name }}
+        run: |
+          sha=$GITHUB_SHA
+          if [[ -n "$SCHEDULED_BRANCH" ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$SCHEDULED_BRANCH" =~ ^feature_[a-z0-9-]+$ ]]
+            TARGET=$SCHEDULED_BRANCH
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" |
+              jq -er --arg ref "refs/heads/$TARGET" 'select(.ref == $ref and .object.type == "commit") | .object.sha')
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && ( -z "$EXPECTED_SHA" || "$sha" == "$EXPECTED_SHA" ) ]] ||
+            { echo "::error::Branch moved since verification, check the selected source SHA"; exit 1; }
+          {
+            echo "branch=$TARGET"
+            echo "sha=$sha"
+            echo "plan-attempt=$GITHUB_RUN_ATTEMPT"
+            echo "date=$(TZ=Asia/Shanghai date +%Y%m%d)"
+          } >> "$GITHUB_OUTPUT"
+
+      # Scheduled and release runs resolve identities using the caller's pinned main.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/experiment
+            scripts/packaging
+      - name: Plan all six filenames from the selected source version
+        id: plan
+        if: >-
+          steps.source.outputs.branch != 'main' &&
+          (github.event_name == 'workflow_dispatch' || startsWith(steps.source.outputs.branch, 'feature_'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.source.outputs.branch }}
+          SHA: ${{ steps.source.outputs.sha }}
+          DATE: ${{ steps.source.outputs.date }}
+          TEMPORARY: ${{ inputs.temporary-variant }}
+          REVISION: ${{ inputs.revision }}
+          BASE_TAG: ${{ inputs.base-tag }}
+        run: |
+          if [[ "$SHA" != "$GITHUB_SHA" ]]; then
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GITHUB_REPOSITORY/contents/version.inc?ref=$SHA" > version.inc
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/tags"
+          python3 scripts/packaging/experiment_plan.py --branch="$BRANCH" --sha "$SHA" --date "$DATE" \
+            --temporary="$TEMPORARY" --tags "$RUNNER_TEMP/tags" --revision="$REVISION" --base-tag="$BASE_TAG" \
+            >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/experiment
+            .github/workflows
+            scripts
+            cmake
+            src/widgets
+            src/macos
+            src/common_func
+            tests/cmake
+            tests/macos
+            tests/packaging
+      - name: Require the selected branch to implement the same package contract
+        if: steps.plan.outputs.variant != ''
+        env:
+          BRANCH: ${{ steps.source.outputs.branch }}
+          SHA: ${{ steps.source.outputs.sha }}
+          DATE: ${{ steps.source.outputs.date }}
+          VARIANT: ${{ steps.plan.outputs.variant }}
+          REVISION: ${{ steps.plan.outputs.revision }}
+          FILES: ${{ steps.plan.outputs.files }}
+        run: |
+          test -s scripts/packaging/prepare_experiment_flatpak.py
+          test -s scripts/packaging/check_identity.py
+          actual=$(python3 scripts/packaging/prepare_packages.py --json --branch="$BRANCH" --sha "$SHA" \
+            --date "$DATE" --app-variant "$VARIANT" --revision "$REVISION")
+          jq -en --argjson actual "$actual" --argjson expected "$FILES" '$actual == $expected'
+          echo "Building $BRANCH at $SHA as $VARIANT R$REVISION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Test package preparation
+        run: python3 -m unittest discover -v -s tests/packaging
+      - name: Check widget dependencies
+        run: python3 scripts/check_widgets_deps.py
+      - name: Test pinned submodules and Flatpak source preparation
+        run: python3 -m unittest discover -v -s tests/cmake
+      - name: Build and run standalone watcher tests
+        run: |
+          cmake -S tests/macos -B build/watcher-tests
+          cmake --build build/watcher-tests --parallel 2
+          ctest --test-dir build/watcher-tests --output-on-failure --no-tests=error

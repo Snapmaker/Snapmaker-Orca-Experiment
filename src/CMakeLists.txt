@@ -76,7 +76,7 @@ target_sources(libslic3r PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/libslic3r/Format/U1EntryConversion.hpp")
 target_include_directories(libslic3r PRIVATE "${_u1c_kernel}/include")
 if(UNIX AND NOT APPLE)
-    file(RELATIVE_PATH _u1c_install_library_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}/Snapmaker_Orca")
+    file(RELATIVE_PATH _u1c_install_library_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}/${SLIC3R_APP_KEY}")
     target_compile_definitions(libslic3r PRIVATE U1C_INSTALL_LIBRARY_DIR="${_u1c_install_library_dir}")
     unset(_u1c_install_library_dir)
 endif()
@@ -355,7 +355,6 @@ if (SLIC3R_GUI)
 
 
     add_subdirectory(widgets)
-
     set(ORCA_BUNDLED_PYTHON_ROOT "")
     foreach(_orca_prefix IN LISTS CMAKE_PREFIX_PATH)
         if(EXISTS "${_orca_prefix}/libpython")
@@ -369,7 +368,6 @@ if (SLIC3R_GUI)
         unset(_orca_first_prefix)
     endif()
     unset(_orca_prefix)
-
     add_subdirectory(slic3r)
 endif()
 
@@ -796,6 +794,21 @@ else ()
             COMMAND ${CMAKE_COMMAND} -E create_symlink "${SLIC3R_RESOURCES_DIR}" "$<TARGET_FILE_DIR:Snapmaker_Orca>/../Resources"
             COMMENT "Symlinking the resources directory into the build tree"
             VERBATIM)
+        # The CLI helper app is staged with resources but belongs in Contents/Helpers.
+        # Copy it into the build bundle so the app is runnable from the build tree.
+        if (EXISTS "${SLIC3R_RESOURCES_DIR}/SnapmakerControl.app")
+            add_custom_command(TARGET Snapmaker_Orca POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Snapmaker_Orca>/../Helpers"
+                COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Snapmaker_Orca>/../Helpers/SnapmakerControl.app"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                    "${SLIC3R_RESOURCES_DIR}/SnapmakerControl.app"
+                    "$<TARGET_FILE_DIR:Snapmaker_Orca>/../Helpers/SnapmakerControl.app"
+                COMMAND /usr/bin/xattr -cr "$<TARGET_FILE_DIR:Snapmaker_Orca>/../Helpers/SnapmakerControl.app"
+                COMMENT "Copying the CLI helper app into Contents/Helpers"
+                VERBATIM)
+        else()
+            message(STATUS "SnapmakerControl.app not found in resources; skipping Contents/Helpers staging")
+        endif()
         if(APPLE AND TARGET 3mf_engine)
             # Sign the deployed kernel before Xcode signs the enclosing application bundle.
             add_custom_command(TARGET Snapmaker_Orca POST_BUILD
@@ -926,7 +939,7 @@ else ()
                 install(TARGETS 3mf_engine LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}")
             endif()
         else()
-            install(TARGETS 3mf_engine LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/Snapmaker_Orca")
+            install(TARGETS 3mf_engine LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/${SLIC3R_APP_KEY}")
         endif()
     endif()
 endif ()

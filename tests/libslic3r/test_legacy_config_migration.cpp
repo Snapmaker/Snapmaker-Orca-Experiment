@@ -1,12 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "common_func/AppIdentity.hpp"
 #include "libslic3r/LegacyConfigMigration.hpp"
 
 #include <boost/filesystem.hpp>
+#include <boost/nowide/convert.hpp>
+#include <boost/nowide/fstream.hpp>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
-#include <fstream>
 #include <sstream>
 #include <string>
 
@@ -32,14 +34,14 @@ struct TempDir {
 void write_text(const fs::path& path, const std::string& text)
 {
     fs::create_directories(path.parent_path());
-    std::ofstream ofs(path.string(), std::ios::binary | std::ios::trunc);
+    boost::nowide::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     REQUIRE(ofs.is_open());
     ofs << text;
 }
 
 std::string read_text(const fs::path& path)
 {
-    std::ifstream ifs(path.string(), std::ios::binary);
+    boost::nowide::ifstream ifs(path, std::ios::binary);
     REQUIRE(ifs.is_open());
     std::ostringstream oss;
     oss << ifs.rdbuf();
@@ -210,4 +212,51 @@ TEST_CASE("LegacyConfigMigration falls back to .bak and survives both corrupt", 
     REQUIRE_FALSE(res_both.migrated_conf);
     REQUIRE(res_both.copied_user_files == 1);
     REQUIRE(fs::exists(target2 / "user/default/filament/F.json"));
+}
+
+TEST_CASE("LegacyConfigMigration maybe_migrate respects guards and non-ASCII paths", "[legacy_migration]")
+{
+    TempDir tmp("guards");
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    constexpr auto expected_guard_status = Slic3r::LegacyMigrationStatus::SkippedRedefinedOrPortable;
+#else
+    constexpr auto expected_guard_status = Slic3r::LegacyMigrationStatus::SkippedSameKey;
+#endif
+#ifdef _WIN32
+    const std::string guard_path = boost::nowide::narrow((tmp.path / "X").wstring());
+#else
+    const std::string guard_path = (tmp.path / "X").string();
+#endif
+    REQUIRE(Slic3r::maybe_migrate_legacy_config("", false, false).status == expected_guard_status);
+    REQUIRE(Slic3r::maybe_migrate_legacy_config(guard_path, true, false).status == expected_guard_status);
+    REQUIRE(Slic3r::maybe_migrate_legacy_config(guard_path, false, true).status == expected_guard_status);
+
+    // Non-ASCII path and trailing separator normalization
+#ifdef _WIN32
+    const fs::path base = tmp.path / fs::path(L"\u7528\u6237\u76ee\u5f55");
+#else
+    const fs::path base = tmp.path / fs::path("\xe7\x94\xa8\xe6\x88\xb7\xe7\x9b\xae\xe5\xbd\x95");
+#endif
+    const fs::path legacy = base / "Snapmaker_Orca";
+    const fs::path target = base / "Snapmaker_Orca_MCP_Plugin";
+    write_text(legacy / "user/default/process/P.json", R"({"name":"P"})");
+    write_text(legacy / "Snapmaker_Orca.conf", R"({"app":{"language":"zh_CN","slicer_uuid":"u"}})");
+
+#ifdef _WIN32
+    const fs::path target_with_sep = fs::path(target.wstring() + L"/").lexically_normal().parent_path();
+#else
+    const fs::path target_with_sep = fs::path(target.string() + "/").lexically_normal().parent_path();
+#endif
+    const auto res = Slic3r::migrate_legacy_config_if_needed(
+        target_with_sep,
+        "Snapmaker_Orca_MCP_Plugin",
+        legacy,
+        "Snapmaker_Orca");
+    REQUIRE(res.status == Slic3r::LegacyMigrationStatus::Migrated);
+    REQUIRE(res.copied_user_files == 1);
+    REQUIRE(res.migrated_conf);
+    REQUIRE(fs::exists(target / "user/default/process/P.json"));
+    const auto parsed = nlohmann::json::parse(read_text(target / "Snapmaker_Orca_MCP_Plugin.conf"));
+    REQUIRE(parsed["app"]["language"] == "zh_CN");
+    REQUIRE_FALSE(parsed["app"].contains("slicer_uuid"));
 }

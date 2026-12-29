@@ -26,6 +26,7 @@ concurrency:
 
 jobs:
   build_all:
+    if: github.repository == 'Snapmaker/OrcaSlicer'
     name: Build All
     strategy:
       fail-fast: false
@@ -47,7 +48,7 @@ jobs:
     secrets: inherit
   flatpak:
     name: "Flatpak"
-    if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.build-deps-only) && (inputs.app-variant == '' || inputs.app-variant == null) }}
+    if: ${{ github.repository == 'Snapmaker/OrcaSlicer' && (github.event_name != 'workflow_dispatch' || !inputs.build-deps-only) && (inputs.app-variant == '' || inputs.app-variant == null) }}
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
       cancel-in-progress: false

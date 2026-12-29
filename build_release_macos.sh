@@ -3,10 +3,13 @@
 set -e
 set -o pipefail
 
-while getopts ":dpa:snt:xbc:1h" opt; do
+while getopts ":dmpa:snt:xbc:1h" opt; do
   case "${opt}" in
     d )
         export BUILD_TARGET="deps"
+        ;;
+    m )
+        export BUILD_TARGET="merge"
         ;;
     p )
         export PACK_DEPS="1"
@@ -39,6 +42,7 @@ while getopts ":dpa:snt:xbc:1h" opt; do
         ;;
     h ) echo "Usage: ./build_release_macos.sh [-d]"
         echo "   -d: Build deps only"
+        echo "   -m: Merge prebuilt arm64 and x86_64 bundles (requires -a universal)"
         echo "   -a: Set ARCHITECTURE (arm64 or x86_64 or universal)"
         echo "   -s: Build slicer only"
         echo "   -n: Nightly build"
@@ -234,10 +238,10 @@ function build_slicer() {
         # determine source app path (handle both display name and underscore name)
         APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/${APP_BUNDLE_NAME}"
         if [ ! -d "$APP_SOURCE_PATH" ]; then
-            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker Orca.app"
+            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker_Orca.app"
         fi
         if [ ! -d "$APP_SOURCE_PATH" ]; then
-            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker_Orca.app"
+            APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker Orca.app"
         fi
         if [ ! -d "$APP_SOURCE_PATH" ]; then
             echo "Error: cannot find built app bundle at $APP_SOURCE_PATH"
@@ -249,6 +253,13 @@ function build_slicer() {
         resources_path=$(readlink "./${APP_BUNDLE_NAME}/Contents/Resources")
         rm "./${APP_BUNDLE_NAME}/Contents/Resources"
         cp -R "$resources_path" "./${APP_BUNDLE_NAME}/Contents/Resources"
+        # The CLI helper app is staged with resources but belongs in Contents/Helpers.
+        if [ -d "./${APP_BUNDLE_NAME}/Contents/Resources/SnapmakerControl.app" ]; then
+            mkdir -p "./${APP_BUNDLE_NAME}/Contents/Helpers"
+            rm -rf "./${APP_BUNDLE_NAME}/Contents/Helpers/SnapmakerControl.app"
+            mv "./${APP_BUNDLE_NAME}/Contents/Resources/SnapmakerControl.app" \
+                "./${APP_BUNDLE_NAME}/Contents/Helpers/SnapmakerControl.app"
+        fi
         # delete .DS_Store file
         find "./${APP_BUNDLE_NAME}/" -name '.DS_Store' -delete
 
@@ -544,11 +555,18 @@ case "${BUILD_TARGET}" in
     deps)
         build_deps
         ;;
+    merge)
+        if [ "$ARCH" != "universal" ]; then
+            echo "The merge-only target requires -a universal." >&2
+            exit 1
+        fi
+        cmp "$PROJECT_DIR/build/arm64/app_identity.env" "$PROJECT_DIR/build/x86_64/app_identity.env"
+        ;;
     slicer)
         build_slicer
         ;;
     *)
-        echo "Unknown target: $BUILD_TARGET. Available targets: deps, slicer, all."
+        echo "Unknown target: $BUILD_TARGET. Available targets: deps, slicer, merge, all."
         exit 1
         ;;
 esac

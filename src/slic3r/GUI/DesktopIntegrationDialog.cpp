@@ -297,7 +297,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             std::string icon_path = GUI::format("%1%/images/%2%.png", resources_dir(), SLIC3R_APP_KEY);
             if (!boost::filesystem::exists(icon_path))
                 icon_path = GUI::format("%1%/images/Snapmaker_Orca.png", resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+            std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path,
+                                                version_suffix);
             if (copy_icon(icon_path, dest_path))
                 break; // success
             else
@@ -311,7 +312,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 std::string icon_path = GUI::format("%1%/images/%2%.png", resources_dir(), SLIC3R_APP_KEY);
                 if (!boost::filesystem::exists(icon_path))
                     icon_path = GUI::format("%1%/images/Snapmaker_Orca.png", resources_dir());
-                std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+                std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path,
+                                                    version_suffix);
                 if (!contains_path_dir(target_dir_icons, "images") 
                     || !copy_icon(icon_path, dest_path)) {
                 	// every attempt failed - icon wont be present
@@ -324,7 +326,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         BOOST_LOG_TRIVIAL(error) << "Copying " << SLIC3R_APP_KEY << " icon to icons directory failed.";
     } else 
     	// save path to icon
-        app_config->set("desktop_integration_icon_slicer_path", GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path, version_suffix));
+        app_config->set("desktop_integration_icon_slicer_path",
+                        GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "%3%.png", target_dir_icons, icon_theme_path, version_suffix));
 
     // desktop file
     // iterate thru target_candidates to find applications folder
@@ -353,7 +356,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 break;
             } else {
             	// write failed - try another path
-                BOOST_LOG_TRIVIAL(debug) << "Attempt to " SLIC3R_APP_KEY ".desktop file installation failed. failed path: " << target_candidates[i];
+                BOOST_LOG_TRIVIAL(debug) << "Attempt to " SLIC3R_APP_KEY ".desktop file installation failed. failed path: "
+                                         << target_candidates[i];
                 target_dir_desktop.clear(); 
             }
             // if all failed - try creating default home folder
@@ -384,7 +388,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         return;
     }
     // save path to desktop file
-    app_config->set("desktop_integration_app_path", GUI::format("%1%/applications/" SLIC3R_APP_KEY "%2%.desktop", target_dir_desktop, version_suffix));
+    app_config->set("desktop_integration_app_path",
+                    GUI::format("%1%/applications/" SLIC3R_APP_KEY "%2%.desktop", target_dir_desktop, version_suffix));
 
     // Repeat for Gcode viewer - use same paths as for slicer files
     // Do NOT add gcode viewer desktop file on ChromeOS
@@ -392,8 +397,11 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Icon
         if (!target_dir_icons.empty())
         {
-            std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca-gcodeviewer_192px.png",resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca-gcodeviewer%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+            std::string icon_path = GUI::format("%1%/images/" SLIC3R_APP_KEY "-gcodeviewer_192px.png", resources_dir());
+            if (!boost::filesystem::exists(icon_path))
+                icon_path = GUI::format("%1%/images/Snapmaker_Orca-gcodeviewer_192px.png", resources_dir());
+            std::string dest_path = GUI::format("%1%/images/%2%" SLIC3R_APP_KEY "-gcodeviewer%3%.png", target_dir_icons, icon_theme_path,
+                                                version_suffix);
             if (copy_icon(icon_path, dest_path))
                 // save path to icon
                 app_config->set("desktop_integration_icon_viewer_path", dest_path);
@@ -404,9 +412,13 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Desktop file
         std::string desktop_file = GUI::format(
             "[Desktop Entry]\n"
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+            "Name=" SLIC3R_APP_NAME " Gcode Viewer%1%\n"
+#else
             "Name=Bambu Gcode Viewer%1%\n"
+#endif
             "GenericName=3D Printing Software\n"
-            "Icon=Snapmaker_Orca-gcodeviewer%2%\n"
+            "Icon=" SLIC3R_APP_KEY "-gcodeviewer%2%\n"
             "Exec=\"%3%\" --gcodeviewer %%F\n"
             "Terminal=false\n"
             "Type=Application\n"
@@ -415,7 +427,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             "Keywords=3D;Printing;Slicer;\n"
             "StartupNotify=false\n", name_suffix, version_suffix, excutable_path);
 
-        std::string desktop_path = GUI::format("%1%/applications/Snapmaker_OrcaGcodeViewer%2%.desktop", target_dir_desktop, version_suffix);
+        std::string desktop_path = GUI::format("%1%/applications/" SLIC3R_APP_KEY "GcodeViewer%2%.desktop", target_dir_desktop,
+                                               version_suffix);
         if (create_desktop_file(desktop_path, desktop_file))
             // save path to desktop file
             app_config->set("desktop_integration_app_viewer_path", desktop_path);

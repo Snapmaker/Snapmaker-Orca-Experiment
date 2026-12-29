@@ -2648,7 +2648,6 @@ int GUI_App::OnExit()
 #endif
     WidgetInspector::disable();
     GUI::unregister_modal_dialog_hook();
-
     if (m_agent_activity_panel != nullptr) {
         m_agent_activity_panel->Destroy();
         m_agent_activity_panel = nullptr;
@@ -3183,10 +3182,10 @@ bool GUI_App::on_init_inner()
         });
     }
     else {
-#ifdef __WXMSW__
+#if defined(__WXMSW__) && !(defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD)
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
-#endif // __WXMSW__
+#endif // __WXMSW__ && !SNAPMAKER_IS_VARIANT_BUILD
         // G-code viewer: no PresetUpdater; rules load from bundled resources path only.
         load_filament_hot_bed_nozzle_relations();
     }
@@ -6461,11 +6460,24 @@ bool GUI_App::start_gateway_service(bool restart)
 
     try {
         Gateway::GatewayService::Dependencies dependencies;
-        boost::filesystem::path connection_cli_path =
-            boost::filesystem::path{Slic3r::resources_dir()} / Gateway::ConnectionProcessManager::cli_executable_name();
+        Gateway::ConnectionProcessManager::Config process_config;
+#ifdef __APPLE__
+        const std::string_view cli_bundle_name = Gateway::ConnectionProcessManager::cli_bundle_name();
+        if (cli_bundle_name.empty()) {
+            BOOST_LOG_TRIVIAL(error) << "connection app bundle name is unavailable";
+            return false;
+        }
+        process_config.app_bundle = boost::filesystem::path{Slic3r::resources_dir()}.parent_path() / "Helpers" /
+                                    std::string{cli_bundle_name};
+        process_config.executable = process_config.app_bundle / "Contents" / "MacOS" /
+                                    std::string{Gateway::ConnectionProcessManager::cli_executable_name()};
+        process_config.timeout    = std::chrono::milliseconds{15000};
+#else
+        process_config.executable = boost::filesystem::path{Slic3r::resources_dir()} /
+                                    Gateway::ConnectionProcessManager::cli_executable_name();
 #if defined(_WIN32) && defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
         // Dev-tree runs read source resources/, where the Connect CLI keeps its unstaged name.
-        if (!boost::filesystem::exists(connection_cli_path)) {
+        if (!boost::filesystem::exists(process_config.executable)) {
             const boost::filesystem::path fallback_cli_path =
                 boost::filesystem::path{Slic3r::resources_dir()} /
 #if defined(_M_X64) || defined(__x86_64__)
@@ -6474,11 +6486,11 @@ bool GUI_App::start_gateway_service(bool restart)
                 "snapmaker_control_windows_arm64.exe";
 #endif
             if (boost::filesystem::exists(fallback_cli_path))
-                connection_cli_path = fallback_cli_path;
+                process_config.executable = fallback_cli_path;
         }
 #endif
-        dependencies.process_manager =
-            std::make_shared<Gateway::ConnectionProcessManager>(Gateway::ConnectionProcessManager::Config{connection_cli_path});
+#endif
+        dependencies.process_manager = std::make_shared<Gateway::ConnectionProcessManager>(process_config);
         dependencies.http      = std::make_shared<Gateway::LibcurlHttpTransport>();
         dependencies.websocket = std::make_shared<Gateway::GatewayWebSocketTransport>();
         dependencies.dispatcher = [this](std::function<void()> task) {
@@ -8585,6 +8597,10 @@ static bool del_win_registry(HKEY hkeyHive, const wchar_t *pszVar, const wchar_t
 
 void GUI_App::associate_files(std::wstring extend)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)extend;
+    return;
+#endif
 #ifdef WIN32
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
@@ -8610,6 +8626,10 @@ void GUI_App::associate_files(std::wstring extend)
 
 void GUI_App::disassociate_files(std::wstring extend)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)extend;
+    return;
+#endif
 #ifdef WIN32
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
@@ -8664,6 +8684,10 @@ bool GUI_App::check_url_association(std::wstring url_prefix, std::wstring& reg_b
 
 void GUI_App::associate_url(std::wstring url_prefix)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)url_prefix;
+    return;
+#endif
 #ifdef WIN32
     boost::filesystem::path binary_path(boost::filesystem::canonical(boost::dll::program_location()));
     // the path to binary needs to be correctly saved in string with respect to localized characters
@@ -8691,6 +8715,10 @@ void GUI_App::associate_url(std::wstring url_prefix)
 
 void GUI_App::disassociate_url(std::wstring url_prefix)
 {
+#if defined(SNAPMAKER_IS_VARIANT_BUILD) && SNAPMAKER_IS_VARIANT_BUILD
+    (void)url_prefix;
+    return;
+#endif
 #ifdef WIN32
     wxRegKey key_full(wxRegKey::HKCU, "Software\\Classes\\" + url_prefix + "\\shell\\open\\command");
     if (!key_full.Exists()) {
