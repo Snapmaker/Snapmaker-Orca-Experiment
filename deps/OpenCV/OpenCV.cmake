@@ -8,17 +8,6 @@ if (IN_GIT_REPO)
     set(OpenCV_DIRECTORY_FLAG --directory ${BINARY_DIR_REL}/dep_OpenCV-prefix/src/dep_OpenCV)
 endif ()
 
-set(_opencv_macos_cross_args "")
-if (APPLE AND IS_CROSS_COMPILE AND CMAKE_OSX_ARCHITECTURES MATCHES "arm64|aarch64")
-    # OpenCV 4.6.0's 3rdparty/libpng checks host CMAKE_SYSTEM_PROCESSOR (x86_64) instead of
-    # CMAKE_OSX_ARCHITECTURES (arm64), omitting arm/*neon*.c while clang -arch arm64 defines
-    # __ARM_NEON and enables NEON calls in pngpriv.h. Disable libpng NEON during cross-compile.
-    set(_opencv_macos_cross_args
-        "-DCMAKE_C_FLAGS=${DEP_WERRORS_SDK} -DPNG_ARM_NEON_OPT=0"
-        "-DCMAKE_CXX_FLAGS=${DEP_WERRORS_SDK} -DPNG_ARM_NEON_OPT=0"
-    )
-endif ()
-
 Snapmaker_Orca_add_cmake_project(OpenCV
     URL https://github.com/opencv/opencv/archive/refs/tags/4.6.0.tar.gz
     URL_HASH SHA256=1ec1cba65f9f20fe5a41fda1586e01c70ea0c9a6d7b67c9e13edf0cfe2239277
@@ -88,6 +77,5 @@ Snapmaker_Orca_add_cmake_project(OpenCV
        -DWITH_PROTOBUF=OFF
        -DWITH_WIN32UI=OFF
        -DHAVE_WIN32UI=FALSE
-       ${_opencv_macos_cross_args}
 )
 
