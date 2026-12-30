@@ -200,6 +200,7 @@ elseif(APPLE)
                  --prefix='${DESTDIR}/libpython' \
                  --enable-shared \
                  --without-static-libpython \
+                 --without-ensurepip \
                  --with-openssl='${DESTDIR}' \
                  --disable-test-modules \
                  ${_python_build_tgt} \
