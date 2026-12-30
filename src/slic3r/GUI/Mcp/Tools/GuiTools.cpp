@@ -335,7 +335,8 @@ void register_gui_tools(Automation::CommandCatalog& catalog)
         int events_sent = 0;
         int start_x = 0, start_y = 0, end_x = 0, end_y = 0;
         ctx.run_ui(Automation::CommandGuard::Recover, [&] {
-            wxWindow* dest = nullptr;
+            wxWindow*   dest     = nullptr;
+            GLCanvas3D* canvas3d = nullptr;
             if (target == "widget") {
                 wxWindow* root = wxGetApp().mainframe;
                 if (AutomationRuntime* rt = wxGetApp().automation_runtime()) {
@@ -347,9 +348,9 @@ void register_gui_tools(Automation::CommandCatalog& catalog)
             } else {
                 Plater* plater = wxGetApp().plater();
                 if (plater != nullptr) {
-                    GLCanvas3D* c = (target == "preview") ? plater->get_preview_canvas3D() : plater->get_current_canvas3D();
-                    if (c != nullptr)
-                        dest = c->get_wxglcanvas();
+                    canvas3d = (target == "preview") ? plater->get_preview_canvas3D() : plater->get_current_canvas3D();
+                    if (canvas3d != nullptr)
+                        dest = canvas3d->get_wxglcanvas();
                 }
             }
             if (dest == nullptr)
@@ -369,6 +370,17 @@ void register_gui_tools(Automation::CommandCatalog& catalog)
             };
             const auto send_mouse = [&](wxEventType et, int px, int py, bool left_down = false, bool right_down = false,
                                         bool mid_down = false, int wheel_delta = 0) {
+#ifdef __WXMSW__
+                // After the real pointer has left, GLCanvas3D::on_mouse() resets m_mouse.position to (-1, -1) after every
+                // event until an enter event arrives, leaving drags/hover inert.
+                if (canvas3d != nullptr && et == wxEVT_MOTION && !left_down && !right_down && !mid_down &&
+                    dest->HasFocus() && canvas3d->get_mouse_position().x() == -1.) {
+                    wxMouseEvent enter(wxEVT_ENTER_WINDOW);
+                    enter.SetPosition(wxPoint(px, py));
+                    apply_mods(enter);
+                    dest->GetEventHandler()->ProcessEvent(enter);
+                }
+#endif
                 wxMouseEvent ev(et);
                 ev.SetPosition(wxPoint(px, py));
                 ev.SetLeftDown(left_down);

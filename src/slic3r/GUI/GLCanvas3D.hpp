@@ -1190,6 +1190,7 @@ public:
 
     Size get_canvas_size() const;
     Vec2d get_local_mouse_position() const;
+    const Vec2d& get_mouse_position() const { return m_mouse.position; }
 
     // store opening position of menu
     std::optional<Vec2d> m_popup_menu_positon; // position of mouse right click

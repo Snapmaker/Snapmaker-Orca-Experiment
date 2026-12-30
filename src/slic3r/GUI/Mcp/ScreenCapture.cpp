@@ -63,6 +63,8 @@ bool capture_window_image(wxWindow* win, int max_dim, wxImage& out_img, std::str
     bool    captured = false;
 #ifdef _WIN32
     captured = capture_window_win32(win, img, error_out);
+    if (!captured && error_out.find("does not answer") != std::string::npos)
+        return false;
 #endif
     if (!captured) {
         wxBitmap bmp(sz.x, sz.y, 24);

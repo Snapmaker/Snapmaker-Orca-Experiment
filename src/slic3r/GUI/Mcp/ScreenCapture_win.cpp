@@ -88,6 +88,187 @@ bool read_bitmap(HDC dc, HBITMAP bmp, int w, int h, wxImage& out)
     return true;
 }
 
+template<class DrawFn> bool read_drawn(const RECT& r, wxImage& out, DrawFn&& draw)
+{
+    const int w = r.right - r.left;
+    const int h = r.bottom - r.top;
+    if (w <= 0 || h <= 0)
+        return false;
+    HDC     screen = GetDC(nullptr);
+    HDC     mem    = CreateCompatibleDC(screen);
+    HBITMAP bmp    = CreateCompatibleBitmap(screen, w, h);
+    HGDIOBJ old    = SelectObject(mem, bmp);
+    const bool drawn = draw(mem, screen) != 0;
+    SelectObject(mem, old);
+    const bool read = drawn && read_bitmap(mem, bmp, w, h, out);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
+    return read;
+}
+
+// What the screen shows in `r`, layered windows such as a fading menu or tooltip included.
+bool read_screen(const RECT& r, wxImage& out)
+{
+    return read_drawn(r, out, [&r](HDC mem, HDC screen) {
+        return BitBlt(mem, 0, 0, r.right - r.left, r.bottom - r.top, screen, r.left, r.top, SRCCOPY | CAPTUREBLT);
+    });
+}
+
+// False when the app runs on a desktop of its own (CreateDesktop); a failed query counts as shown.
+bool desktop_shown()
+{
+    BOOL input = TRUE;
+    return !GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_IO, &input, sizeof(input), nullptr) || input;
+}
+
+// False when a window of another process in `hwnd`, such as a web view's, hangs, which PrintWindow would wait for.
+bool answers(HWND hwnd)
+{
+    bool       all = true;
+    const auto ask = [](HWND w, LPARAM result) -> BOOL {
+        if (IsWindowVisible(w) && GetWindowThreadProcessId(w, nullptr) != GetCurrentThreadId())
+            *reinterpret_cast<bool*>(result) = SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 2000, nullptr) != 0;
+        return *reinterpret_cast<bool*>(result);
+    };
+    if (ask(hwnd, reinterpret_cast<LPARAM>(&all)))
+        EnumChildWindows(hwnd, ask, reinterpret_cast<LPARAM>(&all));
+    return all;
+}
+
+// Clears WS_EX_COMPOSITED, which SetDoubleBuffered() sets, on `hwnd` and its children while it lives, because
+// PrintWindow can read a composited window before it is painted.
+class Uncomposited
+{
+public:
+    explicit Uncomposited(HWND hwnd)
+    {
+        const auto take_off = [](HWND w, LPARAM windows) -> BOOL {
+            const LONG style = GetWindowLongW(w, GWL_EXSTYLE);
+            if ((style & WS_EX_COMPOSITED) != 0 && IsWindowVisible(w) && GetWindowThreadProcessId(w, nullptr) == GetCurrentThreadId()) {
+                SetWindowLongW(w, GWL_EXSTYLE, style & ~WS_EX_COMPOSITED);
+                reinterpret_cast<std::vector<HWND>*>(windows)->push_back(w);
+            }
+            return TRUE;
+        };
+        take_off(hwnd, reinterpret_cast<LPARAM>(&m_windows));
+        EnumChildWindows(hwnd, take_off, reinterpret_cast<LPARAM>(&m_windows));
+    }
+    ~Uncomposited()
+    {
+        for (HWND w : m_windows)
+            SetWindowLongW(w, GWL_EXSTYLE, GetWindowLongW(w, GWL_EXSTYLE) | WS_EX_COMPOSITED);
+    }
+    Uncomposited(const Uncomposited&)            = delete;
+    Uncomposited& operator=(const Uncomposited&) = delete;
+
+private:
+    std::vector<HWND> m_windows;
+};
+
+bool is_cloaked(HWND hwnd)
+{
+    DWORD cloaked = 0;
+    return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+}
+
+// The popup in `r`, which draws itself on a desktop the screen does not show, where reading the screen fails.
+bool read_popup(HWND hwnd, const RECT& r, wxImage& out)
+{
+    if (desktop_shown())
+        return read_screen(r, out);
+    if (!answers(hwnd))
+        return false;
+    const Uncomposited uncomposited(hwnd);
+    // Without PW_RENDERFULLCONTENT a web view's drop-down list comes out black.
+    return read_drawn(r, out, [hwnd](HDC mem, HDC) { return PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT); });
+}
+
+void paste_image(wxImage& base, const wxImage& popup, int dx, int dy)
+{
+    if (!base.IsOk() || !popup.IsOk())
+        return;
+    const int bw = base.GetWidth();
+    const int bh = base.GetHeight();
+    const int pw = popup.GetWidth();
+    const int ph = popup.GetHeight();
+    const int x0 = std::max(0, dx);
+    const int y0 = std::max(0, dy);
+    const int x1 = std::min(bw, dx + pw);
+    const int y1 = std::min(bh, dy + ph);
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    unsigned char*       dst = base.GetData();
+    const unsigned char* src = popup.GetData();
+    for (int y = y0; y < y1; ++y) {
+        const int sy = y - dy;
+        for (int x = x0; x < x1; ++x) {
+            const int          sx = x - dx;
+            const std::size_t  di = (std::size_t(y) * std::size_t(bw) + std::size_t(x)) * 3;
+            const std::size_t  si = (std::size_t(sy) * std::size_t(pw) + std::size_t(sx)) * 3;
+            dst[di]     = src[si];
+            dst[di + 1] = src[si + 1];
+            dst[di + 2] = src[si + 2];
+        }
+    }
+}
+
+void composite_visible_popups(HWND target_hwnd, HWND top_hwnd, wxImage& base)
+{
+    if (!base.IsOk())
+        return;
+    POINT target_origin{};
+    if (!ClientToScreen(target_hwnd, &target_origin))
+        return;
+    RECT target_rc{target_origin.x, target_origin.y, target_origin.x + base.GetWidth(), target_origin.y + base.GetHeight()};
+
+    struct EnumCtx
+    {
+        DWORD                                  pid = GetCurrentProcessId();
+        HWND                                   target_hwnd = nullptr;
+        HWND                                   top_hwnd    = nullptr;
+        RECT                                   target_rc{};
+        std::vector<std::pair<HWND, RECT>>     popups;
+    } ctx;
+    ctx.target_hwnd = target_hwnd;
+    ctx.top_hwnd    = top_hwnd;
+    ctx.target_rc   = target_rc;
+
+    EnumWindows(
+        [](HWND hwnd, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<EnumCtx*>(lp);
+            if (hwnd == c->target_hwnd || hwnd == c->top_hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd) || is_cloaked(hwnd))
+                return TRUE;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(hwnd, &pid);
+            if (pid != c->pid)
+                return TRUE;
+            const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            wchar_t        cls[64]{};
+            GetClassNameW(hwnd, cls, 64);
+            const bool is_menu  = (wcscmp(cls, L"#32768") == 0);
+            const bool is_popup = (style & WS_POPUP) != 0 && (style & WS_CAPTION) == 0;
+            if (!is_menu && !is_popup)
+                return TRUE;
+            RECT r{};
+            if (!GetWindowRect(hwnd, &r) || r.right <= r.left || r.bottom <= r.top)
+                return TRUE;
+            RECT inter{};
+            if (!IntersectRect(&inter, &r, &c->target_rc))
+                return TRUE;
+            c->popups.emplace_back(hwnd, r);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+
+    // EnumWindows walks top-to-bottom in Z order; draw bottom-to-top.
+    for (auto it = ctx.popups.rbegin(); it != ctx.popups.rend(); ++it) {
+        wxImage popup_img;
+        if (read_popup(it->first, it->second, popup_img))
+            paste_image(base, popup_img, int(it->second.left - target_origin.x), int(it->second.top - target_origin.y));
+    }
+}
+
 bool print_window_fallback(HWND hwnd, wxImage& out, std::string& err)
 {
     RECT rc{};
@@ -101,13 +282,18 @@ bool print_window_fallback(HWND hwnd, wxImage& out, std::string& err)
         err = "The window has no client area";
         return false;
     }
+    if (!answers(hwnd)) {
+        err = "A web page in the window does not answer, so the window cannot be captured";
+        return false;
+    }
+    const Uncomposited uncomposited(hwnd);
     HDC     screen = GetDC(hwnd);
     HDC     mem    = CreateCompatibleDC(screen);
     HBITMAP bmp    = CreateCompatibleBitmap(screen, w, h);
     HGDIOBJ old    = SelectObject(mem, bmp);
     const BOOL printed = PrintWindow(hwnd, mem, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
     if (!printed) {
-        if (!PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT))
+        if (!PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT) && desktop_shown())
             BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT);
     }
     SelectObject(mem, old);
@@ -426,6 +612,7 @@ bool capture_window_win32(wxWindow* win, wxImage& out, std::string& err)
         if (wgc_sessions->capture(top_hwnd, top_img, wgc_err)) {
             if (top_hwnd == target_hwnd) {
                 out = std::move(top_img);
+                composite_visible_popups(target_hwnd, top_hwnd, out);
                 return true;
             }
             POINT top_origin{};
@@ -439,7 +626,11 @@ bool capture_window_win32(wxWindow* win, wxImage& out, std::string& err)
                 const int rh = std::min(int(child_rc.bottom), top_img.GetHeight() - ry);
                 if (rw > 0 && rh > 0) {
                     out = top_img.GetSubImage(wxRect(rx, ry, rw, rh));
-                    return out.IsOk();
+                    if (out.IsOk()) {
+                        composite_visible_popups(target_hwnd, top_hwnd, out);
+                        return true;
+                    }
+                    return false;
                 }
             }
         } else if (!wgc_err.empty()) {
@@ -447,7 +638,10 @@ bool capture_window_win32(wxWindow* win, wxImage& out, std::string& err)
         }
     }
 
-    return print_window_fallback(target_hwnd, out, err);
+    if (!print_window_fallback(target_hwnd, out, err))
+        return false;
+    composite_visible_popups(target_hwnd, top_hwnd, out);
+    return true;
 }
 
 }}} // namespace Slic3r::GUI::Mcp
