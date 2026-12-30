@@ -10916,7 +10916,8 @@ void GLCanvas3D::_render_overlays()
     //BBS: GUI refactor: GLToolbar
     _render_imgui_select_plate_toolbar();
     _render_return_toolbar();
-    _render_ai_assistant_tab();
+    // Temporarily hide the right-edge AI assistant entry tab on the MCP experiment build.
+    // _render_ai_assistant_tab();
     // BBS
     //_render_view_toolbar();
     _render_paint_toolbar();
