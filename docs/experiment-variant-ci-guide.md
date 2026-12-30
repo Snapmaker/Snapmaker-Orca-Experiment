@@ -20,6 +20,7 @@ gh workflow run experiment-build.yml \
 | 已登记的功能分支 | 推送时构建该提交。PR 的目标是功能分支时，构建 PR 的合并结果。 |
 | 临时分支 | 手动选择如 `tmp_main-nightly` 的分支，填写独立的 `temporary-variant`，例如 `Dev_Plugin`。 |
 | 只构建原生依赖 | 勾选 `build-deps-only`，跳过应用和 Flatpak 打包。 |
+| 只构建 Mac | 勾选 `macos-only`，编译两个架构，合并并校验通用 DMG，跳过其他平台和六包校验。 |
 | 重新构建 | 勾选 `force-build`，绕过依赖和 Flatpak 缓存。 |
 
 `main` 和标签不能直接作为实验包的源码分支。`feature_` 开头的分支必须先登记，临时名称不能占用已登记的应用身份。依赖缓存按来源、分支、运行环境、架构和构建文件区分。
@@ -63,6 +64,15 @@ bash scripts/packaging/build_insiders_macos.sh
 临时分支使用 `bash scripts/packaging/build_insiders_macos.sh Dev_Plugin`。内存紧张时设置 `CMAKE_BUILD_PARALLEL_LEVEL=1`。脚本从本地标签计算修订号，分别编译 arm64 和 x86_64，合并后在 `build/universal/` 生成未签名 DMG。整个过程无需注册 runner，也不会上传产物。
 
 CI 默认使用 `macos-15-intel`，可将 `NIGHTLY_MACOS_RUNNER` 设为 `macos-15` 以使用 Apple Silicon。两个架构分别编译后合并。不建议将个人 Mac 接入公开仓库的 runner 池。自建环境宜使用专用、可重置的机器，只运行可信任务，隔离公开 PR 和签名密钥。
+
+#### 自建 Mac 的本地依赖缓存
+
+手动构建时在 `macos-runner` 填写专用机器的唯一标签。工作流在该用户的 `~/Library/Caches/Snapmaker-Orca/` 自动创建按仓库和分支隔离的缓存。下载的源码包和两个架构的依赖安装包保存在 checkout 目录之外。应用中间包和 DMG 仍通过 GitHub Artifacts 传递。
+
+- 首次构建会准备两个架构的依赖。只改应用代码时，日志中的 `Local dependency cache hit` 表示复用成功。
+- 修改依赖配方、补丁、CMake 配置、OpenCV 钩子、依赖构建脚本，或更换 Xcode、SDK、CMake 版本，都会重新编译依赖。下载包按配方中的哈希校验后复用。
+- 缓存被清理、校验失败或无法解包时，自动重建受影响的架构。即使在准备和编译两个任务之间丢失缓存也能恢复。
+- 需要主动重建时勾选 `force-build`。勾选 `build-deps-only` 可只刷新两套依赖。每个架构构建成功后才替换对应缓存，已校验的源码包仍可复用。
 
 ### Windows 与 Linux
 

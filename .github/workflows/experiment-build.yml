@@ -51,6 +51,10 @@ on:
       macos-runner:
         description: 'Optional self-hosted runner label for macOS (e.g. orca-probe-523)'
         type: string
+      macos-only:
+        description: Build only the universal macOS DMG
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -82,16 +86,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: ${{ fromJSON(inputs.macos-only && '["macos"]' || '["ubuntu-24.04","windows-2022","macos"]') }}
         include:
-          - os: ubuntu-24.04
-          - os: windows-2022
-          - os: ${{ vars.NIGHTLY_MACOS_RUNNER == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+          - os: macos
             arch: universal
     uses: ./.github/workflows/experiment-deps.yml
     with:
-      os: ${{ matrix.os }}
+      os: ${{ matrix.os == 'macos' && (vars.NIGHTLY_MACOS_RUNNER == 'macos-15' && 'macos-15' || 'macos-15-intel') || matrix.os }}
       arch: ${{ matrix.arch }}
-      macos-runner: ${{ startsWith(matrix.os, 'macos-') && inputs.macos-runner || '' }}
+      macos-runner: ${{ matrix.os == 'macos' && inputs.macos-runner || '' }}
       source-branch: ${{ needs.checks.outputs.branch }}
       source-sha: ${{ needs.checks.outputs.sha }}
       plan-attempt: ${{ needs.checks.outputs.plan-attempt }}
@@ -104,7 +107,7 @@ jobs:
   flatpak:
     name: Flatpak
     needs: checks
-    if: vars.EXPERIMENT_CI_ENABLED == 'true' && !inputs.build-deps-only && needs.checks.outputs.variant != ''
+    if: vars.EXPERIMENT_CI_ENABLED == 'true' && !inputs.macos-only && !inputs.build-deps-only && needs.checks.outputs.variant != ''
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.source-branch }}
       cancel-in-progress: false
@@ -195,7 +198,7 @@ jobs:
     name: Verify six application packages
     needs: [checks, build_all, flatpak]
     if: >-
-      !cancelled() && needs.checks.result == 'success' && !inputs.build-deps-only &&
+      !cancelled() && needs.checks.result == 'success' && !inputs.macos-only && !inputs.build-deps-only &&
       (needs.build_all.result != 'skipped' || needs.flatpak.result != 'skipped')
     runs-on: ubuntu-24.04
     outputs:

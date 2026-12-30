@@ -39,6 +39,9 @@ on:
       force-build:
         required: true
         type: boolean
+      local-cache:
+        required: true
+        type: boolean
       macos-runner:
         required: false
         type: string
@@ -77,19 +80,27 @@ jobs:
       - uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4
         with:
           cmakeVersion: "~3.28.0"
+          useCloudCache: ${{ !inputs.local-cache }}
+          useLocalCache: ${{ inputs.local-cache }}
+      - name: Restore local Mac dependencies or rebuild a missing slice
+        if: inputs.local-cache
+        env:
+          CACHE_KEY: ${{ inputs.cache-key }}
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/packaging/macos_deps_cache.py --arch "$ARCH"
       - uses: actions/cache/restore@v4
-        if: ${{ !inputs.force-build }}
+        if: ${{ !inputs.local-cache && !inputs.force-build }}
         with:
           path: ${{ inputs.cache-path }}
           key: ${{ inputs.cache-key }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@v8
-        if: inputs.force-build
+        if: inputs.force-build && !inputs.local-cache
         with:
           github-token: ${{ github.token }}
           name: ${{ inputs.deps-artifact }}
       - name: Extract fresh dependencies
-        if: inputs.force-build
+        if: inputs.force-build && !inputs.local-cache
         run: |
           mkdir -p deps/build
           (cd deps/build && cmake -E tar xf "$GITHUB_WORKSPACE/deps.tar.zst")

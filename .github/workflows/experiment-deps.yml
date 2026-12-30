@@ -82,10 +82,18 @@ jobs:
     runs-on: ${{ inputs.macos-runner || inputs.os }}
     outputs:
       deps-artifact: ${{ steps.pack.outputs.name }}
+      local-cache: ${{ steps.storage.outputs.local }}
     steps:
+      - name: Select local storage for an explicitly selected self-hosted Mac
+        id: storage
+        if: >-
+          inputs.macos-runner != '' && runner.os == 'macOS' &&
+          runner.environment == 'self-hosted' && github.event_name != 'pull_request'
+        run: echo "local=true" >> "$GITHUB_OUTPUT"
+
       - name: Check for matching dependencies on the target OS
         id: cache
-        if: ${{ !inputs.force-build && !inputs.build-deps-only }}
+        if: ${{ steps.storage.outputs.local != 'true' && !inputs.force-build && !inputs.build-deps-only }}
         uses: actions/cache/restore@v4
         with:
           path: ${{ needs.check_cache.outputs.cache-path }}
@@ -105,10 +113,21 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           cmakeVersion: "~3.28.0"
+          useCloudCache: ${{ steps.storage.outputs.local != 'true' }}
+          useLocalCache: ${{ steps.storage.outputs.local == 'true' }}
+
+      - name: Prepare local Mac dependencies
+        if: steps.storage.outputs.local == 'true'
+        env:
+          CACHE_KEY: ${{ needs.check_cache.outputs.cache-key }}
+          REFRESH: ${{ inputs.force-build || inputs.build-deps-only }}
+        run: |
+          if [[ "$REFRESH" == true ]]; then set -- --refresh; fi
+          python3 scripts/packaging/macos_deps_cache.py "$@"
 
       # CMake's single OpenCV download has hit HTTP 429 late in both Linux and macOS builds.
       - name: Prefetch pinned OpenCV archive
-        if: steps.cache.outputs.cache-hit != 'true' && hashFiles('deps/OpenCV/OpenCV.cmake') != ''
+        if: steps.storage.outputs.local != 'true' && steps.cache.outputs.cache-hit != 'true' && hashFiles('deps/OpenCV/OpenCV.cmake') != ''
         shell: bash
         run: |
           recipe=deps/OpenCV/OpenCV.cmake
@@ -160,7 +179,7 @@ jobs:
           df -h
 
       - name: Build on Mac ${{ inputs.arch }}
-        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        if: steps.storage.outputs.local != 'true' && steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
         working-directory: ${{ github.workspace }}
         env:
           OPENCV_CMAKE_HOOKS_DIR: ${{ github.workspace }}/.github/opencv-macos
@@ -199,7 +218,7 @@ jobs:
           ./build_linux.sh -dr
 
       - name: Save dependency cache
-        if: ${{ !inputs.force-build && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.storage.outputs.local != 'true' && !inputs.force-build && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ needs.check_cache.outputs.cache-path }}
@@ -207,7 +226,7 @@ jobs:
 
       - name: Pack freshly built dependencies
         id: pack
-        if: inputs.force-build && !inputs.build-deps-only
+        if: steps.storage.outputs.local != 'true' && inputs.force-build && !inputs.build-deps-only
         working-directory: ${{ needs.check_cache.outputs.cache-path }}
         env:
           ARTIFACT: deps-${{ inputs.os }}-${{ inputs.arch || 'x64' }}-${{ inputs.app-variant }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -217,7 +236,7 @@ jobs:
           echo "name=$ARTIFACT" >> "$GITHUB_OUTPUT"
 
       - name: Pass fresh dependencies to the application job
-        if: inputs.force-build && !inputs.build-deps-only
+        if: steps.storage.outputs.local != 'true' && inputs.force-build && !inputs.build-deps-only
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.pack.outputs.name }}
@@ -257,6 +276,7 @@ jobs:
       os: ${{ inputs.os }}
       arch: ${{ inputs.arch }}
       macos-runner: ${{ inputs.macos-runner || '' }}
+      local-cache: ${{ needs.build_deps.outputs.local-cache == 'true' }}
       force-build: ${{ inputs.force-build }}
       cache-key: ${{ needs.check_cache.outputs.cache-key }}
       cache-path: ${{ needs.check_cache.outputs.cache-path }}
