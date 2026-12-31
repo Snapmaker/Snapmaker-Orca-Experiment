@@ -56,6 +56,8 @@ env:
   BUILD_DATE: ${{ inputs.build-date }}
   SNAPMAKER_APP_VARIANT: ${{ inputs.app-variant }}
   REVISION: ${{ inputs.revision }}
+  # Use a private, single-machine label for cross-job files.
+  LOCAL_SLICES: ${{ inputs.local-cache && inputs.macos-runner == 'orca-probe-523' }}
   # Only the failed architecture may be rebuilt. Both slices belong to the pinned plan.
   SLICE: mac-${{ inputs.app-variant }}-${{ inputs.source-sha }}-${{ inputs.plan-attempt }}
 
@@ -71,6 +73,11 @@ jobs:
       matrix:
         arch: [arm64, x86_64]
     steps:
+      - name: Require the dedicated Mac for local bundles
+        if: env.LOCAL_SLICES == 'true' && (runner.name != 'orca-mac-probe-longterm' || runner.os != 'macOS' || runner.environment != 'self-hosted')
+        run: |
+          echo "::error::Local Mac bundles require orca-mac-probe-longterm."
+          exit 1
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source-sha }}
@@ -125,7 +132,13 @@ jobs:
           # tar preserves executable bits and symlinks when transferring between runners.
           tar -cf "$ARCH.tar" --exclude='*/dSYM' "build/$ARCH/app_identity.env" \
             "build/$ARCH/src/common_func/AppIdentity.hpp" "build/$ARCH/Snapmaker_Orca"
+      - name: Save the bundle and debug symbols on this Mac
+        if: env.LOCAL_SLICES == 'true'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/packaging/macos_local_slices.py --save "$ARCH"
       - uses: actions/upload-artifact@v4
+        if: env.LOCAL_SLICES != 'true'
         with:
           name: ${{ env.SLICE }}-${{ matrix.arch }}
           path: ${{ matrix.arch }}.tar
@@ -133,6 +146,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: env.LOCAL_SLICES != 'true'
         with:
           name: dSYM-${{ env.SLICE }}-${{ matrix.arch }}-${{ github.run_attempt }}
           path: build/${{ matrix.arch }}/Snapmaker_Orca/dSYM
@@ -143,12 +157,21 @@ jobs:
     needs: compile
     runs-on: ${{ inputs.macos-runner || inputs.os }}
     steps:
+      - name: Require the dedicated Mac for local bundles
+        if: env.LOCAL_SLICES == 'true' && (runner.name != 'orca-mac-probe-longterm' || runner.os != 'macOS' || runner.environment != 'self-hosted')
+        run: |
+          echo "::error::Local Mac bundles require orca-mac-probe-longterm."
+          exit 1
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source-sha }}
           persist-credentials: false
           sparse-checkout: scripts/packaging
+      - name: Verify and restore both local bundles
+        if: env.LOCAL_SLICES == 'true'
+        run: python3 scripts/packaging/macos_local_slices.py --restore
       - uses: actions/download-artifact@v8
+        if: env.LOCAL_SLICES != 'true'
         with:
           github-token: ${{ github.token }}
           pattern: ${{ env.SLICE }}-*
@@ -171,6 +194,7 @@ jobs:
           archive: false
           retention-days: 7
       - name: Package the optional profile validator
+        if: env.LOCAL_SLICES != 'true'
         working-directory: build/universal
         run: |
           if test -f Snapmaker_Orca/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator; then
@@ -179,6 +203,7 @@ jobs:
             hdiutil create -volname "Snapmaker Orca Profile Validator" -srcfolder validator -format UDZO validator.dmg
           fi
       - uses: actions/upload-artifact@v4
+        if: env.LOCAL_SLICES != 'true'
         with:
           name: validator-${{ env.SLICE }}-${{ github.run_attempt }}
           path: build/universal/validator.dmg

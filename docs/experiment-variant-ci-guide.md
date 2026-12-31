@@ -67,12 +67,20 @@ CI 默认使用 `macos-15-intel`，可将 `NIGHTLY_MACOS_RUNNER` 设为 `macos-1
 
 #### 自建 Mac 的本地依赖缓存
 
-手动构建时在 `macos-runner` 填写专用机器的唯一标签。工作流在该用户的 `~/Library/Caches/Snapmaker-Orca/` 自动创建按仓库和分支隔离的缓存。下载的源码包和两个架构的依赖安装包保存在 checkout 目录之外。应用中间包和 DMG 仍通过 GitHub Artifacts 传递。
+手动构建时在 `macos-runner` 填写专用机器的唯一标签。工作流在该用户的 `~/Library/Caches/Snapmaker-Orca/` 自动创建按仓库和分支隔离的缓存。下载的源码包和两个架构的依赖安装包保存在 checkout 目录之外。
 
 - 首次构建会准备两个架构的依赖。只改应用代码时，日志中的 `Local dependency cache hit` 表示复用成功。
 - 修改依赖配方、补丁、CMake 配置、OpenCV 钩子、依赖构建脚本，或更换 Xcode、SDK、CMake 版本，都会重新编译依赖。下载包按配方中的哈希校验后复用。
 - 缓存被清理、校验失败或无法解包时，自动重建受影响的架构。即使在准备和编译两个任务之间丢失缓存也能恢复。
 - 需要主动重建时勾选 `force-build`。勾选 `build-deps-only` 可只刷新两套依赖。每个架构构建成功后才替换对应缓存，已校验的源码包仍可复用。
+
+#### 在同一台 Mac 上交接编译产物
+
+在 `tmp_ci-build` 手动构建时，填写 `temporary-variant=CI_Build`、`macos-runner=orca-probe-523` 并勾选 `macos-only`。该标签须专属于可信的自建 Mac `orca-mac-probe-longterm`，编译和打包任务须使用同一用户。工作流只上传主应用的通用 DMG，调试符号保留在本机，跳过独立的 profile validator 安装包。其他 runner 标签继续通过 GitHub Artifacts 传递中间包。
+
+两个架构的 tar、SHA-256 校验值和可用的 dSYM 保存在 `~/Library/Caches/Snapmaker-Orca/slices/<仓库 ID>/<运行 ID>/<构建计划>/<架构>/`。构建计划包含应用变体、源码提交和最初锁定源码的尝试编号。后续写入时清理上次保存已超过 7 天的其他运行目录。
+
+合并或上传失败时，在原运行中重跑 `assemble`。如果报错指出某个架构的 tar 缺失或校验失败，重跑对应的 `compile` 任务及其下游任务。新运行会重新编译应用，可复用匹配的依赖缓存。
 
 ### Windows 与 Linux
 
