@@ -1,0 +1,31 @@
+name: Insiders Mac local cache
+run-name: Insiders Mac · tmp_ci-build · CI_Build · f2f39c6
+on:
+  push:
+    branches: [tmp_ci-build]
+    paths: [.github/workflows/insiders-mac-cache-run.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  mac:
+    if: >-
+      github.repository == 'Snapmaker/Snapmaker-Orca-Experiment' &&
+      github.ref == 'refs/heads/tmp_ci-build' && github.actor_id == '279931716' &&
+      github.event.before == 'f2f39c63ac012ef03ee6fe164b68cd8ebc4d4808' &&
+      !github.event.forced && vars.EXPERIMENT_CI_ENABLED == 'true'
+    uses: ./.github/workflows/experiment-deps.yml
+    with:
+      source-branch: tmp_ci-build
+      source-sha: 'f2f39c63ac012ef03ee6fe164b68cd8ebc4d4808'
+      plan-attempt: '1'
+      build-date: '20261231'
+      app-variant: CI_Build
+      revision: '1'
+      os: ${{ vars.NIGHTLY_MACOS_RUNNER == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+      arch: universal
+      macos-runner: orca-probe-523
+      build-deps-only: false
+      force-build: false
